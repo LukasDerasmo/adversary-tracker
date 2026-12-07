@@ -38,9 +38,25 @@ sources:
   - name: BleepingComputer
     url: https://www.bleepingcomputer.com/feed/
     body_selector: .articleBody
-  - name: Dark Reading
-    url: https://www.darkreading.com/rss.xml
-    body_selector: .ArticleBase-BodyContent
   - name: SecurityWeek
     url: https://www.securityweek.com/feed/
     body_selector: .zox-post-body
+  - name: CyberScoop
+    url: https://cyberscoop.com/feed/
+    body_selector: .content
+  - name: Security Affairs
+    url: https://securityaffairs.com/feed
+    body_selector: .article-details-block
+  - name: Help Net Security
+    url: https://www.helpnetsecurity.com/feed/
+    body_selector: "#entryContent"
+  # Research teams that publish on DPRK groups (AhnLab tracks Andariel and Lazarus in Korea).
+  - name: AhnLab ASEC
+    url: https://asec.ahnlab.com/en/feed/
+    body_selector: .entry-content
+  - name: ESET WeLiveSecurity
+    url: https://feeds.feedburner.com/eset/blog
+    article_hosts: [www.welivesecurity.com]
+    body_selector: .article-body
+# Dark Reading (https://www.darkreading.com/rss.xml) is left out for the same reason as CISA:
+# its article pages answer GitHub Actions runners with HTTP 403.
