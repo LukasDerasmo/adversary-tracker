@@ -31,6 +31,8 @@ def test_full_draft_and_persistent_dedupe(cfg, reader):
     claim = next(line for line in text.splitlines() if line.startswith("- “"))
     assert SENTENCES[0] in claim and URL in claim
     assert "### Volt Typhoon" in text and "ATT&CK: T1082 · IOCs: 2" in text
+    bluf = text.split("## Bottom Line Up Front", 1)[1].split("## Key Judgments", 1)[0]
+    assert "Auto-filled" in bluf and f"- Volt Typhoon: “{SENTENCES[0]}”" in bluf and "[ANALYST WRITES]" in bluf
     assert "T1082" in text and "T9999" not in text
     assert "Model errors: 1" in text and "Technique IDs dropped: 1" in text
     with closing(connect(cfg.database, True)) as db:

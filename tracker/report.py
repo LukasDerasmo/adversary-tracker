@@ -83,6 +83,23 @@ def story_lines(db: sqlite3.Connection, stories: list[dict], articles: list, url
     return lines
 
 
+def bluf_lines(stories: list[dict], urls: dict[str, str]) -> list[str]:
+    """One verified sentence per story, most-reported first. Nothing here is written by the model:
+    each line is a story label and a sentence copied from that story's source."""
+    lines = []
+    ranked = sorted(stories, key=lambda s: -len(s["urls"]))
+    for story in ranked[:5]:
+        cited = next((c for c in story["sentences"] if c["url"] in urls), None)
+        if cited:
+            lines.append(f'- {plain(story["label"])}: “{display_sentence(cited["sentence"], cited["url"])}” {urls[cited["url"]]}')
+    if not lines:
+        return []
+    if len(ranked) > 5:
+        lines.append(f"- {len(ranked) - 5} more stories under What's New This Week.")
+    return ["Auto-filled: one sentence per story, copied word for word from its cited source. "
+            "Edit before publishing.", "", *lines, ""]
+
+
 def render(db: sqlite3.Connection, group: str, day: str) -> str:
     runs = db.execute("SELECT * FROM runs WHERE grp=? AND day=? ORDER BY id", (group, day)).fetchall()
     if not runs:
@@ -104,7 +121,8 @@ def render(db: sqlite3.Connection, group: str, day: str) -> str:
              "summary": f"Reporting on {group} published in {period}. New articles retained: {len(articles)}.",
              "tags": ["threat-intelligence", slug(group)], "draft": True}
     lines = ["---", yaml.safe_dump(front, sort_keys=False, allow_unicode=True).strip(), "---", "",
-             "## Bottom Line Up Front", "", "[ANALYST WRITES]", "", "## Key Judgments", "",
+             "## Bottom Line Up Front", "", *bluf_lines([c for c in claims if "urls" in c], urls),
+             "[ANALYST WRITES]", "", "## Key Judgments", "",
              "[ANALYST WRITES]", "", "Confidence scale — low / moderate / high.", "",
              "## What's New This Week", "", f"Covers articles published in {period}.", ""]
     stories = [c for c in claims if "urls" in c]
