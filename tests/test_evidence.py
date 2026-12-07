@@ -170,3 +170,11 @@ def test_retry_prompt_names_the_rejected_sentence(cfg):
         return next(answers)
     result = analyze(Article("s", URL, "title", BODY, None, []), cfg, ask, technique_index(BUNDLE), lambda *x: None)
     assert result and "Rejected:" not in prompts[0] and "The exercise used a made-up name." in prompts[1]
+
+
+def test_catalog_includes_ics_techniques_and_works_without_them(cfg):
+    from tracker.analysis import load_catalog
+    assert load_catalog(cfg) == {"T1082": "System Information Discovery", "T0883": "Internet Accessible Device"}
+    cfg.attack_cache.with_name("ics-attack.json").unlink()
+    cfg.ics_attack_url = None
+    assert load_catalog(cfg) == {"T1082": "System Information Discovery"}

@@ -39,6 +39,9 @@ class Config(Settings):
     draft_directory: Path
     attack_url: str = Field(pattern=r"^https://raw\.githubusercontent\.com/mitre/cti/")
     attack_cache: Path
+    ics_attack_url: str | None = Field(
+        default="https://raw.githubusercontent.com/mitre/cti/master/ics-attack/ics-attack.json",
+        pattern=r"^https://raw\.githubusercontent\.com/mitre/cti/")
 
     @field_validator("group_name", "model", "user_agent")
     @classmethod

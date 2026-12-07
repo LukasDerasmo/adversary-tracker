@@ -21,6 +21,8 @@ BODY = " ".join(SENTENCES) + " Training strings: hxxps://indicator[.]net/path an
 HTML = f"<main><h1>Training fixture</h1><p>{BODY}</p></main>".encode()
 BUNDLE = {"objects": [{"type": "attack-pattern", "name": "System Information Discovery",
                        "external_references": [{"source_name": "mitre-attack", "external_id": "T1082"}]}]}
+ICS_BUNDLE = {"objects": [{"type": "attack-pattern", "name": "Internet Accessible Device",
+                           "external_references": [{"source_name": "mitre-attack", "external_id": "T0883"}]}]}
 
 
 class FakeReader:
@@ -69,6 +71,7 @@ def cfg(tmp_path):
     result.draft_directory = tmp_path / "reports/drafts"
     result.attack_cache = tmp_path / "attack.json"
     result.attack_cache.write_text(json.dumps(BUNDLE))
+    result.attack_cache.with_name("ics-attack.json").write_text(json.dumps(ICS_BUNDLE))
     result.sources = [Source(name="Unavailable publisher", url="https://unavailable.test/rss"),
                       Source(name="Training publisher", url=URL, kind="article")]
     return result

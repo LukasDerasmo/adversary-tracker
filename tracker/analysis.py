@@ -64,22 +64,21 @@ def technique_index(bundle: dict) -> dict[str, str]:
             if ref.get("source_name") == "mitre-attack" and re.fullmatch(r"T\d{4}(?:\.\d{3})?", code):
                 result[code] = obj["name"]
     if not result:
-        raise ValueError("No active Enterprise techniques in the ATT&CK bundle")
+        raise ValueError("No active techniques in the ATT&CK bundle")
     return result
 
 
-def load_catalog(cfg: Config) -> dict[str, str]:
-    path = cfg.attack_cache
+def cached_index(url: str, path: Path, user_agent: str, label: str) -> dict[str, str]:
     existing = None
     if path.is_file():
         try:
             existing = technique_index(json.loads(path.read_bytes()))
         except (KeyError, TypeError, ValueError):
-            log.warning("Replacing unreadable ATT&CK cache")
+            log.warning("Replacing unreadable %s ATT&CK cache", label)
         if existing and time.time() - path.stat().st_mtime < 7 * 86400:
             return existing
     try:
-        with requests.get(cfg.attack_url, timeout=(10, 90), headers={"User-Agent": cfg.user_agent}) as response:
+        with requests.get(url, timeout=(10, 90), headers={"User-Agent": user_agent}) as response:
             response.raise_for_status()
             result = technique_index(response.json())
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -89,9 +88,22 @@ def load_catalog(cfg: Config) -> dict[str, str]:
             return result
     except (requests.RequestException, ValueError, KeyError, TypeError):
         if existing:
-            log.warning("ATT&CK refresh failed. Using the last validated cache.")
+            log.warning("%s ATT&CK refresh failed. Using the last validated cache.", label)
             return existing
-        raise RuntimeError("Could not load the official Enterprise ATT&CK catalog.") from None
+        raise RuntimeError(f"Could not load the official {label} ATT&CK catalog.") from None
+
+
+def load_catalog(cfg: Config) -> dict[str, str]:
+    catalog = cached_index(cfg.attack_url, cfg.attack_cache, cfg.user_agent, "Enterprise")
+    if cfg.ics_attack_url:
+        # OT-focused groups are described with ICS techniques (T0xxx), which Enterprise lacks.
+        # The IDs don't overlap, so both catalogs share one lookup.
+        try:
+            catalog = {**cached_index(cfg.ics_attack_url, cfg.attack_cache.with_name("ics-attack.json"),
+                                      cfg.user_agent, "ICS"), **catalog}
+        except RuntimeError:
+            log.warning("ICS ATT&CK catalog unavailable. ICS technique IDs are dropped this run.")
+    return catalog
 
 
 def gemini(cfg: Config) -> Ask:
@@ -188,7 +200,7 @@ def analyze(article: Article, cfg: Config, ask: Ask, catalog: dict[str, str], is
                         "parentheses, acronyms and attribution; never shorten or rephrase it. Keep attribution "
                         "and uncertainty. For sectors, countries and activity, copy a literal value and its "
                         "supporting quotation. Use empty lists where unknown. Suggest applicable Enterprise "
-                        "ATT&CK IDs with exact supporting quotes.",
+                        "or ICS ATT&CK IDs with exact supporting quotes.",
                         {"group": cfg.group_name, "title": article.title, "source_text": text}, article.url, issue, check)
     if result:
         valid = []
