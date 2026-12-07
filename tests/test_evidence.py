@@ -1,0 +1,91 @@
+from dataclasses import replace
+import json
+
+import pytest
+from pydantic import ValidationError
+
+from tracker.analysis import Analysis, analyze, rollup, technique_index
+from tracker.collect import Article, Seen, match_aliases, url_key
+from tracker.indicators import extract
+from conftest import BODY, BUNDLE, SENTENCES, URL, article_json
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("(vOlT  typhoon), then DEV-0391.", ["Volt Typhoon", "DEV-0391"]),
+    ("xVolt Typhoon; Volt Typhoonish; DEV-03910", []),
+    ("UNC3236 appeared; unc3236 repeated.", ["UNC3236"]),
+])
+def test_whole_phrase(text, expected):
+    assert match_aliases(text, ["Volt Typhoon", "DEV-0391", "UNC3236"]) == expected
+
+
+def test_dedupe_keys():
+    article = Article("source", URL, "Weekly — Report!", BODY, None, [], URL + "?redirect")
+    seen = Seen()
+    seen.add(article)
+    assert seen.duplicate(replace(article, title="other", body="other"))
+    assert seen.duplicate(replace(article, url=URL+"2", title="WEEKLY report", body="other"))
+    assert seen.duplicate(replace(article, url=URL+"3", title="other", body=BODY.swapcase()))
+    assert article.entry_url in seen.urls
+    assert url_key(URL + "?x=3&utm_source=feed#section") == URL + "?x=3"
+
+
+def test_ioc_types_are_exact_substrings():
+    hashes = ["a" * 32, "b" * 40, "c" * 64]
+    body = " ".join(["8[.]8[.]8[.]8", "2606:4700:4700::1111", "outside[.]net",
+                     "hxxps://outside[.]net/a?q=1,", "cve-2023-12345", *hashes])
+    values = extract(body, URL)
+    assert {i.kind for i in values} == {"ipv4", "ipv6", "domain", "url", "cve", "md5", "sha1", "sha256"}
+    for i in values:
+        assert body[i.start:i.start+len(i.raw)] == i.raw
+    assert "hxxps://outside[.]net/a?q=1" in {i.value for i in values}
+    assert "2606[:]4700[:]4700[:][:]1111" in {i.value for i in values}
+
+
+@pytest.mark.parametrize("bad", ["example.com", "www.example[.]org", "10[.]1[.]2[.]3", "127.0.0.1",
+                                 "fc00::1", "::1", "fe80::1", "999.8.8.8", "8.8.8.888",
+                                 "239.1.2.3", "readme.txt", "news.publisher.com",
+                                 "https://publisher.com/page", "hxxp://192[.]168[.]1[.]1",
+                                 "https://example.net/legitimate.org"])
+def test_false_positives(bad):
+    assert not extract(bad, "https://www.publisher.com/report")
+
+
+def test_catalog_excludes_revoked_deprecated_and_non_enterprise_ids():
+    obj = BUNDLE["objects"][0]
+    refs = lambda id: [{"source_name": "mitre-attack", "external_id": id}]
+    bundle = {"objects": [obj, dict(obj, revoked=True, external_references=refs("T1234")),
+                          dict(obj, x_mitre_deprecated=True, external_references=refs("T4567")),
+                          dict(obj, type="malware", external_references=refs("T7890"))]}
+    assert technique_index(bundle) == {"T1082": "System Information Discovery"}
+
+
+def test_schema_and_evidence_retry(cfg):
+    with pytest.raises(ValidationError):
+        Analysis.model_validate({"summary": "invented"})
+    article = Article("source", URL, "Exercise", BODY, None, [])
+    valid = article_json()
+    values = iter(["{}", json.dumps(valid)])
+    issues = []
+    result = analyze(article, cfg, lambda *_: next(values), technique_index(BUNDLE), lambda *x: issues.append(x))
+    assert [t.id for t in result.techniques] == ["T1082"]
+    assert [x[0] for x in issues] == ["schema_or_evidence", "invalid_technique"]
+    valid["summary"][0:1] = ["The group did something invented."]
+    assert analyze(article, cfg, lambda *_: json.dumps(valid), {}, lambda *x: None) is None
+
+
+def test_rejects_real_id_with_fabricated_quote(cfg):
+    data = article_json()
+    data["techniques"] = [{"id": "T1082", "quote": "This quote never appeared."}]
+    issues = []
+    result = analyze(Article("s", URL, "title", BODY, None, []), cfg, lambda *_: json.dumps(data),
+                     technique_index(BUNDLE), lambda *x: issues.append(x))
+    assert not result.techniques and issues[0][0] == "unsupported_technique"
+
+
+@pytest.mark.parametrize("url,sentence", [(URL + "/wrong", SENTENCES[0]), (URL, "Unverified statement.")])
+def test_rejects_uncited_claims(url, sentence):
+    issues = []
+    fake = lambda *_: json.dumps({"claims": [{"url": url, "sentence": sentence}]})
+    assert rollup(fake, {URL: SENTENCES}, lambda *x: issues.append(x)) == []
+    assert [x[0] for x in issues].count("uncited_claim") == 2

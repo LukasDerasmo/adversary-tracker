@@ -1,0 +1,31 @@
+group_name: Volt Typhoon
+# Confirmed by MITRE G1017 and the joint advisory AA24-038A.
+aliases: [Volt Typhoon, Bronze Silhouette, Vanguard Panda, Insidious Taurus, Voltzite, DEV-0391, UNC3236]
+model: gemini-3.5-flash-lite
+max_articles_per_run: 25
+max_chars_per_article: 20000
+lookback_days: 7
+user_agent: "WeeklyIntelTracker/1.0 (public reporting for analyst review)"
+request_interval_seconds: 2
+timeout_seconds: 15
+retries: 1
+database: data/tracker.db
+draft_directory: reports/drafts
+attack_url: https://raw.githubusercontent.com/mitre/cti/master/enterprise-attack/enterprise-attack.json
+attack_cache: .cache/enterprise-attack.json
+sources:
+  - name: CISA Advisories
+    url: https://www.cisa.gov/cybersecurity-advisories/all.xml
+  - name: Microsoft Security
+    url: https://www.microsoft.com/en-us/security/blog/feed/
+  - name: Google Threat Intelligence
+    url: https://cloudblog.withgoogle.com/topics/threat-intelligence/rss/
+    article_hosts: [cloud.google.com, blog.google]
+  - name: Unit 42
+    url: https://unit42.paloaltonetworks.com/feed/
+  - name: Cisco Talos
+    url: https://blog.talosintelligence.com/rss/
+  - name: SentinelLABS
+    url: https://www.sentinelone.com/labs/feed/
+  - name: The Record
+    url: https://therecord.media/feed

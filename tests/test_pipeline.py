@@ -1,0 +1,132 @@
+from contextlib import closing
+import hashlib
+import json
+import re
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+import yaml
+
+from tracker import analysis
+from tracker.collect import Seen, collect
+from tracker.config import Source
+from tracker.http import FetchError, Page, Reader
+from tracker.pipeline import run
+from tracker.report import render
+from tracker.store import connect
+from conftest import BODY, DATE, HTML, SENTENCES, URL, FakeReader, fake_ask
+
+
+def test_full_draft_and_persistent_dedupe(cfg, reader):
+    path = run(cfg, ask=fake_ask, reader=reader, now=DATE)
+    text = path.read_text(encoding="utf-8")
+    front = yaml.safe_load(text.split("---", 2)[1])
+    assert set(front) == {"title", "date", "summary", "tags", "draft"} and front["draft"] is True
+    assert re.findall(r"^## (.+)$", text, re.M) == ["Bottom Line Up Front", "Key Judgments", "What's New This Week",
+                                                   "Outlook", "IOC Appendix", "Sources", "AI Note"]
+    assert text.count("[ANALYST WRITES]") == 4
+    assert "Confidence scale — low / moderate / high." in text
+    claim = next(line for line in text.splitlines() if line.startswith("- “"))
+    assert SENTENCES[0] in claim and URL in claim
+    assert "T1082" in text and "T9999" not in text
+    assert "Model errors: 1" in text and "Technique IDs dropped: 1" in text
+    with closing(connect(cfg.database, True)) as db:
+        assert render(db, cfg.group_name, DATE.date().isoformat()) == text
+        assert db.execute("SELECT COUNT(*) FROM matches").fetchone()[0] == 1
+        assert db.execute("SELECT detail FROM model_errors").fetchone()[0] == "T9999"
+        assert db.execute("SELECT quote FROM techniques").fetchone()[0] in BODY
+        assert all(i["raw"] in BODY for i in db.execute("SELECT raw FROM iocs"))
+        cov = json.loads(db.execute("SELECT coverage FROM runs").fetchone()[0])
+        assert cov[0]["errors"] and cov[1]["matched"] == 1
+    reader.visited.clear()
+    run(cfg, reader=reader, now=DATE, ask=lambda *_: pytest.fail("duplicate model call"))
+    assert URL not in reader.visited
+    with closing(connect(cfg.database, True)) as db:
+        assert db.execute("SELECT COUNT(*) FROM articles").fetchone()[0] == 1
+        assert db.execute("SELECT SUM(flagged_calls),SUM(attempts) FROM runs").fetchone()[:] == (1, 2)
+
+
+def test_dry_run_empty_and_existing_db(cfg, reader):
+    run(cfg, dry=True, reader=reader, now=DATE)
+    assert not cfg.database.exists() and not cfg.draft_directory.exists()
+    run(cfg, ask=fake_ask, reader=reader, now=DATE)
+    before = hashlib.sha256(cfg.database.read_bytes()).digest()
+    run(cfg, dry=True, reader=reader, now=DATE)
+    assert before == hashlib.sha256(cfg.database.read_bytes()).digest()
+
+
+def test_config_only_group_change(cfg, reader):
+    cfg.group_name, cfg.aliases = "Different group", ["fictional analyst"]
+    run(cfg, reader=reader, ask=fake_ask, now=DATE)
+    with closing(connect(cfg.database, True)) as db:
+        assert db.execute("SELECT grp FROM articles").fetchone()[0] == cfg.group_name
+        assert db.execute("SELECT alias FROM matches").fetchone()[0] == cfg.aliases[0]
+
+
+def test_no_matches_needs_no_key_and_writes_draft(cfg, reader):
+    cfg.group_name, cfg.aliases = "Absent", []
+    path = run(cfg, reader=reader, now=DATE)
+    assert "No new matching reporting" in path.read_text(encoding="utf-8")
+    assert "Incomplete source coverage" in path.read_text(encoding="utf-8")
+
+
+def test_missing_key_is_recoverable(cfg, reader):
+    with pytest.raises(RuntimeError, match="GEMINI_API_KEY"):
+        run(cfg, reader=reader, now=DATE)
+    run(cfg, reader=reader, ask=fake_ask, now=DATE)
+    with closing(connect(cfg.database, True)) as db:
+        assert db.execute("SELECT kept FROM runs ORDER BY id").fetchall()[1][0] == 1
+
+
+def test_bad_feed_then_page_body_only_match(cfg):
+    root = "https://bulletin.test/index"
+    cfg.sources = [Source(name="junk", url="https://broken.test/feed"),
+                   Source(name="list", url=root, kind="page", link_selector="article a")]
+    reader = FakeReader({"https://broken.test/feed": b"<html>not RSS</html>",
+                         root: b'<article><a href="/training">Neutral label</a></article>', URL: HTML})
+    kept, coverage = collect(cfg, reader, Seen(), DATE)
+    assert coverage[0].errors and kept[0].aliases == ["Volt Typhoon"]
+
+
+def test_robots_redirect_gate(cfg, monkeypatch):
+    reader = Reader(cfg)
+    host = "https://bulletin.test"
+    pages = {host + "/robots.txt": Page("", b"User-agent: *\nDisallow: /private\n", 200),
+             host + "/public": Page("", b"", 302, "/private")}
+    calls = []
+    def request(url, delay):
+        calls.append(url)
+        return pages[url]
+    monkeypatch.setattr(reader, "request", request)
+    with pytest.raises(FetchError, match="robots"):
+        reader.get(host+"/public", {"bulletin.test"})
+    assert calls == [host+"/robots.txt", host+"/public"]
+    with pytest.raises(FetchError, match="outside"):
+        reader.get("file:///etc/passwd", {"bulletin.test"})
+
+
+def test_gemini_sdk_uses_env_and_hides_error_details(cfg, monkeypatch, caplog):
+    marker = "offline-test-marker"
+    monkeypatch.setenv("GEMINI_API_KEY", marker)
+    client = MagicMock()
+    sdk = MagicMock(return_value=client)
+    monkeypatch.setattr(analysis.genai, "Client", sdk)
+    request = client.__enter__.return_value.models.generate_content
+    request.return_value = SimpleNamespace(text="{}")
+    ask = analysis.gemini(cfg)
+    assert ask("system", "body") == "{}"
+    assert sdk.call_args.kwargs["api_key"] == marker
+    assert request.call_args.kwargs["model"] == cfg.model
+    request.side_effect = OSError(marker)
+    with pytest.raises(RuntimeError) as exc:
+        ask("system", "body")
+    assert marker not in str(exc.value) + caplog.text
+
+
+def test_workflow_triggers():
+    from pathlib import Path
+    path = Path(__file__).resolve().parents[1] / ".github/workflows/weekly.yml"
+    workflow = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    assert workflow["on"]["schedule"] == [{"cron": "0 13 * * 1"}]
+    assert "workflow_dispatch" in workflow["on"]

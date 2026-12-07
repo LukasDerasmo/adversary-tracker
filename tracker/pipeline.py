@@ -1,0 +1,101 @@
+import json
+import logging
+from contextlib import closing
+from dataclasses import asdict
+from datetime import UTC, datetime
+from pathlib import Path
+
+from . import store
+from .analysis import Ask, analyze, gemini, load_catalog, rollup
+from .collect import Seen, collect
+from .config import Config
+from .http import Reader
+from .indicators import extract
+from .report import render, write_report
+
+log = logging.getLogger(__name__)
+
+
+def run(cfg: Config, dry: bool = False, *, reader: Reader | None = None, ask: Ask | None = None,
+        now: datetime | None = None) -> Path | None:
+    now = now or datetime.now(UTC)
+    day = now.date().isoformat()
+    reader = reader or Reader(cfg)
+    try:
+        if dry:
+            seen = Seen()
+            if cfg.database.is_file():
+                with closing(store.connect(cfg.database, readonly=True)) as db:
+                    seen = store.seen_articles(db, cfg.group_name)
+            articles, _ = collect(cfg, reader, seen, now)
+            for a in articles:
+                log.info("Would retain %s | aliases=%s | IOCs=%s", a.url, ", ".join(a.aliases),
+                         [(i.kind, i.value) for i in extract(a.body, a.url)])
+            log.info("Dry run complete: %d new matches. No model calls or database writes.", len(articles))
+            return None
+
+        with closing(store.connect(cfg.database)) as db, db:
+            # Serialize runs so two collectors cannot both pay to analyze the same article.
+            db.execute("BEGIN IMMEDIATE")
+            key = db.execute("INSERT INTO runs(grp,day,started) VALUES (?,?,?)",
+                             (cfg.group_name, day, now.isoformat())).lastrowid
+            for source in cfg.sources:
+                db.execute("INSERT INTO sources(name,url) VALUES (?,?) ON CONFLICT(url) DO UPDATE SET name=excluded.name",
+                           (source.name, source.url))
+            sources = {s["name"]: s["id"] for s in db.execute("SELECT id,name FROM sources ORDER BY id")}
+            articles, coverage = collect(cfg, reader, store.seen_articles(db, cfg.group_name), now)
+            summaries: dict[str, list[str]] = {}
+            problems: list[str] = []
+            claims = []
+            calls = 0
+            bad_calls: set[int] = set()
+
+            def issue(kind: str, url: str, detail: str) -> None:
+                bad_calls.add(calls)
+                db.execute("INSERT INTO model_errors(run,kind,url,detail) VALUES (?,?,?,?)",
+                           (key, kind, url, detail))
+                log.warning("Model output rejected | %s | %s | %s", kind, url, detail)
+
+            def counted(system: str, payload: str) -> str:
+                nonlocal calls
+                calls += 1
+                return model(system, payload)
+
+            failed = False
+            if articles:
+                try:
+                    model = ask or gemini(cfg)
+                    catalog = load_catalog(cfg)
+                    for article in articles:
+                        result = analyze(article, cfg, counted, catalog, issue)
+                        if not result:
+                            problems.append(f"Skipped an article after two invalid model responses: {article.url}")
+                            continue
+                        store.save_article(db, key, cfg.group_name, article, sources[article.source],
+                                           result, extract(article.body, article.url), catalog)
+                        summaries[article.url] = result.summary
+                    if summaries:
+                        claims = rollup(counted, summaries, issue)
+                        if not claims:
+                            problems.append("The weekly model response could not be verified.")
+                except RuntimeError as exc:
+                    problems.append(str(exc))
+                    failed = True
+            if not any(c.listed or not c.errors for c in coverage):
+                problems.append("Every configured publisher was unavailable.")
+                failed = True
+            db.execute("""UPDATE runs SET ended=?,status=?,collected=?,kept=?,coverage=?,errors=?,
+                          claims=?,attempts=?,flagged_calls=? WHERE id=?""",
+                       (datetime.now(UTC).isoformat(), "failed" if failed else ("partial" if problems or
+                        any(c.errors for c in coverage) else "ok"), sum(c.collected for c in coverage),
+                        len(summaries), json.dumps([asdict(c) for c in coverage]), json.dumps(problems),
+                        json.dumps([c.model_dump() for c in claims]), calls, len(bad_calls), key))
+            content = render(db, cfg.group_name, day)
+        # The database is durable before the file is written. 'report' can recover the draft.
+        path = write_report(cfg, day, content)
+        log.info("Draft written: %s", path)
+        if failed:
+            raise RuntimeError(" ".join(problems))
+        return path
+    finally:
+        reader.session.close()
