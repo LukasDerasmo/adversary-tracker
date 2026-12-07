@@ -45,11 +45,11 @@ Confidence scale — low / moderate / high.
 
 ## AI Note
 
-- Articles collected: 19
+- Articles collected: 112
 - Articles kept: 1
 - Model errors: 0
 - Technique IDs dropped: 0
-- Incomplete source coverage: CISA Advisories
-- Article pages unavailable, publisher-supplied feed text reviewed: 1
+- Incomplete source coverage: CISA Advisories, Dark Reading
+- Article pages unavailable, publisher-supplied feed text reviewed: 2
 
 [ANALYST WRITES] What did the tool get wrong?
