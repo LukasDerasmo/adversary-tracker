@@ -355,3 +355,42 @@ def test_vendor_ioc_table_and_code_block(cfg):
     assert values == {"d41d8cd98f00b204e9800998ecf8427e", "185[.]82[.]73[.]164",
                       "hxxps://cdn-update[.]live/payload", "sync-drive[.]net"}
     assert all(article.body[i.start:i.start + len(i.raw)] == i.raw for i in extract(article.body, URL))
+
+
+def attack_bundle():
+    def obj(kind, id, name, ext, **extra):
+        return {"type": kind, "id": f"{kind}--{id}", "name": name, **extra,
+                "external_references": [{"source_name": "mitre-attack", "external_id": ext}]}
+    def uses(src, dst, kind="uses"):
+        return {"type": "relationship", "id": f"relationship--{src}{dst}", "relationship_type": kind,
+                "source_ref": src, "target_ref": dst}
+    return {"objects": [
+        obj("intrusion-set", "1", "Volt Typhoon", "G1017", aliases=["Volt Typhoon", "DEV-0391"]),
+        obj("intrusion-set", "2", "Other Group", "G9999", aliases=["Other Group"]),
+        obj("malware", "a", "VersaMem", "S1154", x_mitre_aliases=["VersaMem"]),
+        obj("malware", "b", "SharedRAT", "S0001"),     # used by two groups: not distinctive
+        obj("tool", "c", "Mimikatz", "S0002"),         # a tool: never a learned term
+        obj("malware", "d", "plain", "S0003"),         # a dictionary word: not searchable
+        obj("malware", "f", "FALLCHILL", "S0181"),
+        obj("campaign", "e", "Operation Night Owl", "C0001", aliases=["Operation Night Owl"]),
+        uses("intrusion-set--1", "malware--a"), uses("intrusion-set--1", "malware--b"),
+        uses("intrusion-set--2", "malware--b"), uses("intrusion-set--1", "tool--c"),
+        uses("intrusion-set--1", "malware--d"), uses("intrusion-set--1", "malware--f"), uses("campaign--e", "intrusion-set--1", "attributed-to")]}
+
+
+def test_attack_terms_are_distinctive_and_sourced():
+    from tracker.terms import attack_terms
+    found = attack_terms(attack_bundle(), ["Volt Typhoon", "DEV-0391"])
+    assert set(found) == {"VersaMem", "FALLCHILL", "Operation Night Owl"}
+    assert found["VersaMem"].startswith("MITRE ATT&CK S1154")
+    assert attack_terms(attack_bundle(), ["Unknown Group"]) == {}
+
+
+def test_learned_term_brings_in_an_unattributed_article(cfg):
+    page = ('<main><h1>New VersaMem variant</h1><p>The fictional analyst found a new VersaMem build '
+            'on a router used in an intrusion.</p></main>').encode()
+    cfg.sources = [Source(name="Publisher", url=URL, kind="article")]
+    articles, _ = collect(cfg, FakeReader({URL: page}), Seen(), DATE)
+    assert articles == []
+    (article,), _ = collect(cfg, FakeReader({URL: page}), Seen(), DATE, {"VersaMem": "MITRE ATT&CK S1154"})
+    assert article.aliases == [] and article.learned == ["VersaMem"]

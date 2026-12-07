@@ -5,7 +5,7 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-from . import cves, discovery, store
+from . import cves, discovery, store, terms
 from .analysis import Ask, analyze, gemini, load_catalog, rollup, sentences
 from .collect import Seen, collect, funnel_events, note
 from .config import Config
@@ -36,13 +36,16 @@ def run(cfg: Config, dry: bool = False, *, reader: Reader | None = None, ask: As
     now = now or datetime.now(UTC)
     day = now.date().isoformat()
     reader = reader or Reader(cfg)
+    names = [cfg.group_name, *cfg.aliases]
     try:
         if dry:
-            seen = Seen()
+            seen, learned = Seen(), terms.from_cache(cfg.attack_cache, names)
             if cfg.database.is_file():
                 with closing(store.connect(cfg.database, readonly=True)) as db:
                     seen = store.seen_articles(db, cfg.group_name)
-            articles, _ = collect(cfg, reader, seen, now)
+                    if db.execute("PRAGMA user_version").fetchone()[0] >= 4:
+                        learned.update(terms.stored(db, cfg.group_name))
+            articles, _ = collect(cfg, reader, seen, now, learned)
             for a in articles:
                 log.info("Would retain %s | aliases=%s | IOCs=%s", a.url, ", ".join(a.aliases),
                          [(i.kind, i.value) for i in indicators(cfg, a)])
@@ -59,7 +62,9 @@ def run(cfg: Config, dry: bool = False, *, reader: Reader | None = None, ask: As
                            (source.name, source.url))
             db.execute("INSERT OR IGNORE INTO sources(name,url) VALUES (?,?)", (discovery.NAME, discovery.ENDPOINT))
             sources = {s["name"]: s["id"] for s in db.execute("SELECT id,name FROM sources ORDER BY id")}
-            articles, coverage = collect(cfg, reader, store.seen_articles(db, cfg.group_name), now)
+            learned = {**terms.from_cache(cfg.attack_cache, names), **terms.stored(db, cfg.group_name)}
+            log.info("Learned terms in use: %d", len(learned))
+            articles, coverage = collect(cfg, reader, store.seen_articles(db, cfg.group_name), now, learned)
             kept: list[dict] = []
             problems: list[str] = []
             claims = []
@@ -101,6 +106,10 @@ def run(cfg: Config, dry: bool = False, *, reader: Reader | None = None, ask: As
                                            result, indicators(cfg, article), catalog)
                         kept.append({"url": article.url, "title": article.title, "cluster": result.cluster,
                                      "summary": result.summary})
+                    # Remember the group's own malware and campaign names, and cluster names its kept
+                    # articles used, with where each came from.
+                    terms.save(db, cfg.group_name, terms.from_cache(cfg.attack_cache, names), "attack")
+                    terms.save(db, cfg.group_name, terms.from_clusters(kept, names), "kept-article")
                     if kept:
                         claims, grouped = rollup(counted, kept, issue)
                         if not grouped:

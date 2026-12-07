@@ -68,6 +68,7 @@ class Article:
     aliases: list[str]
     entry_url: str = ""
     text_origin: str = "article page"
+    learned: list[str] = field(default_factory=list)  # learned terms matched when no alias was
 
     @property
     def digest(self) -> str:
@@ -270,7 +271,9 @@ def strong_match(found: list[str], group: str) -> bool:
     return len(distinct) >= 2
 
 
-def collect(cfg: Config, reader: Reader, seen: Seen, now: datetime) -> tuple[list[Article], list[Coverage]]:
+def collect(cfg: Config, reader: Reader, seen: Seen, now: datetime,
+            learned: dict[str, str] | None = None) -> tuple[list[Article], list[Coverage]]:
+    """learned: {term: provenance} for the group's own malware and campaign names (see terms.py)."""
     start = now - timedelta(days=cfg.lookback_days)
     kept: list[Article] = []
     coverage: list[Coverage] = []
@@ -336,14 +339,16 @@ def collect(cfg: Config, reader: Reader, seen: Seen, now: datetime) -> tuple[lis
                         continue
                     row.collected += 1
                     if not article.aliases:
-                        note(row.source, item.url, "no-alias-match", article.title[:120])
-                        continue
+                        article.learned = match_aliases(article.title + "\n" + article.body, list(learned or {}))
+                        if not article.learned:
+                            note(row.source, item.url, "no-alias-match", article.title[:120])
+                            continue
                     if configured is None and not threat_context(article.title + "\n" + article.body):
                         row.weak += 1
                         log.info("%s | not threat reporting | %s", row.source, key)
                         note(row.source, item.url, "not-threat-reporting", ", ".join(article.aliases))
                         continue
-                    if configured is None and not strong_match(article.aliases, cfg.group_name):
+                    if configured is None and not article.learned and not strong_match(article.aliases, cfg.group_name):
                         row.weak += 1
                         log.info("%s | only %s named, skipped | %s", row.source, ", ".join(article.aliases), key)
                         note(row.source, item.url, "ambiguous-alias-only", ", ".join(article.aliases))
@@ -358,7 +363,8 @@ def collect(cfg: Config, reader: Reader, seen: Seen, now: datetime) -> tuple[lis
                         row.deferred += 1
                         note(row.source, item.url, "over-limit", f"max_articles_per_run={cfg.max_articles_per_run}")
                         continue
-                    note(row.source, item.url, "matched", ", ".join(article.aliases))
+                    note(row.source, item.url, "matched", ", ".join(article.aliases) or
+                         "learned: " + "; ".join(f"{t} ({(learned or {})[t]})" for t in article.learned))
                     kept.append(article)
                     log.info("MATCH %s | %s | %s", source.name, ", ".join(article.aliases), article.url)
                 except (FetchError, ValueError, OSError, SelectorSyntaxError) as exc:
