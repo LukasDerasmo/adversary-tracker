@@ -8,7 +8,7 @@ Tracker checks seven public publishers every Monday at **13:00 UTC**. It looks f
 
 On Windows, download and extract the repository, then double-click **Open Tracker.cmd**. Keep its console window open while using the dashboard. It opens in your default browser. On macOS or Linux, run `python3 dashboard.py` from the repository folder.
 
-The dashboard uses Python 3.11+ and the signed-in GitHub CLI (`gh auth login` for first-time setup). It requires no Python packages. Run the weekly tracker or the May 2023 historical backfill, follow progress, read drafts, and download Markdown. GitHub Actions performs the collection using the repository secret. Historical drafts are available while their GitHub artifacts are retained.
+The dashboard uses Python 3.11+ and the signed-in GitHub CLI (`gh auth login` for first-time setup). The Windows launcher installs PyYAML on first use if needed. On other platforms, install PyYAML with `python3 -m pip install PyYAML`. Run the weekly tracker or the May 2023 historical backfill, follow progress, read drafts, and download Markdown. GitHub Actions performs the collection using the repository secret. Open **Search terms** to edit the group name and aliases, one phrase per line. **Save search terms** writes the settings to config.yaml on GitHub for subsequent collections. Historical drafts are available while their GitHub artifacts are retained.
 
 ## Enable free Gemini analysis
 

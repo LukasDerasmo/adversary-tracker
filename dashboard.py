@@ -8,6 +8,7 @@ import subprocess
 import threading
 import webbrowser
 import zipfile
+import yaml
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, urlsplit
@@ -17,9 +18,9 @@ REPO = "LukasDerasmo/adversary-tracker"
 JOBS = {"weekly": "weekly.yml", "historical": "may-2023.yml"}
 
 
-def gh(*args: str) -> bytes:
+def gh(*args: str, payload: bytes | None = None) -> bytes:
     try:
-        proc = subprocess.run(["gh", *args], cwd=ROOT, capture_output=True, timeout=55)
+        proc = subprocess.run(["gh", *args], cwd=ROOT, input=payload, capture_output=True, timeout=55)
     except FileNotFoundError:
         raise RuntimeError("Install GitHub CLI, then sign in with gh auth login.") from None
     except subprocess.TimeoutExpired:
@@ -32,6 +33,46 @@ def gh(*args: str) -> bytes:
 
 def api(path: str) -> dict:
     return json.loads(gh("api", f"repos/{REPO}/{path}"))
+
+
+def search_settings(update: dict | None = None) -> dict:
+    path = "contents/config.yaml"
+    file = api(path + "?ref=main")
+    original = base64.b64decode(file["content"]).decode("utf-8")
+    config = yaml.safe_load(original)
+    current = {k: config[k] for k in ("group_name", "aliases")}
+    if update is None:
+        return {**current, "sha": file["sha"]}
+    if not isinstance(update, dict) or update.get("sha") != file["sha"]:
+        raise ValueError("Settings changed on GitHub. Reload saved terms before saving.")
+    aliases = update.get("aliases")
+    if not isinstance(aliases, list) or len(aliases) > 100:
+        raise ValueError("Use up to 100 aliases, one per line.")
+    def term(value: str) -> str:
+        if not isinstance(value, str) or not value.strip() or len(value.strip()) > 120 or not value.strip().isprintable():
+            raise ValueError("Each term must be one printable line of 1–120 characters.")
+        return value.strip()
+    group = term(update.get("group_name"))
+    aliases = list(dict.fromkeys(term(a) for a in aliases))
+    values = {"group_name": group, "aliases": aliases}
+    if values == current:
+        return {**current, "sha": file["sha"]}
+    # Patch just these YAML values so source URLs, comments and budgets survive edits.
+    root = yaml.compose(original)
+    changed = original
+    for key, val in reversed(root.value):
+        if key.value in values:
+            old = original[val.start_mark.index:val.end_mark.index]
+            replacement = json.dumps(values[key.value], ensure_ascii=False)
+            changed = changed[:val.start_mark.index] + replacement + ("\n" if old.endswith("\n") else "") + changed[val.end_mark.index:]
+    changed = changed.replace("# Confirmed by MITRE G1017 and the joint advisory AA24-038A.\n", "")
+    if yaml.safe_load(changed) != {**config, **values}:
+        raise ValueError("Could not safely update this config.yaml layout.")
+    data = {"message": "Update Tracker search terms", "branch": "main", "sha": file["sha"],
+            "content": base64.b64encode(changed.encode()).decode()}
+    reply = json.loads(gh("api", "-X", "PUT", f"repos/{REPO}/{path}", "--input", "-",
+                          payload=json.dumps(data).encode()))
+    return {**values, "sha": reply["content"]["sha"]}
 
 
 def overview() -> dict:
@@ -85,7 +126,18 @@ class Handler(BaseHTTPRequestHandler):
             return
         path = urlsplit(self.path).path
         try:
-            if post and path.startswith("/run/") and path[5:] in JOBS:
+            if path == "/terms":
+                if post:
+                    size = int(self.headers.get("Content-Length", 0))
+                    if not 0 < size <= 65000:
+                        raise ValueError("Invalid search settings request.")
+                    data = json.loads(self.rfile.read(size))
+                    if not isinstance(data, dict):
+                        raise ValueError("Expected search settings.")
+                    result = search_settings(data)
+                else:
+                    result = search_settings()
+            elif post and path.startswith("/run/") and path[5:] in JOBS:
                 result = {"message": gh("workflow", "run", JOBS[path[5:]], "-R", REPO, "--ref", "main").decode().strip()}
             elif not post and path in {"/", "/dashboard.js"}:
                 filename = "dashboard.html" if path == "/" else "dashboard.js"

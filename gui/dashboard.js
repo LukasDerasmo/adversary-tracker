@@ -101,3 +101,40 @@ for (const b of document.querySelectorAll("[data-job]")) b.onclick = async () =>
   finally {dispatching=false; buttons.forEach(x=>x.disabled=false);}
 };
 refresh(); setInterval(()=>{if (!document.hidden) refresh();},20000);
+
+let termsSha = "";
+function showTerms(data) {
+  termsSha = data.sha;
+  el("currentGroup").textContent = " · " + data.group_name;
+  el("groupName").value = data.group_name;
+  el("aliases").value = data.aliases.join("\n");
+}
+function lockTerms(busy) {
+  for (const id of ["groupName","aliases","saveTerms"]) el(id).disabled = busy || !termsSha;
+  el("reloadTerms").disabled = busy;
+}
+async function loadTerms() {
+  lockTerms(true);
+  try {
+    showTerms(await get("/terms"));
+    el("termStatus").textContent = "";
+  } catch (err) { el("termStatus").textContent = err.message; }
+  finally { lockTerms(false); }
+}
+el("termForm").oninput = () => { el("termStatus").textContent = "Unsaved changes"; };
+el("reloadTerms").onclick = loadTerms;
+el("termForm").onsubmit = async event => {
+  event.preventDefault();
+  const data = {sha:termsSha, group_name:el("groupName").value.trim(),
+    aliases:el("aliases").value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean)};
+  lockTerms(true);
+  try {
+    const response = await fetch("/terms", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(data)});
+    const result = await response.json();
+    if (!response.ok) throw Error(result.error || "Unable to save settings");
+    showTerms(result);
+    el("termStatus").textContent = "Saved on GitHub. Future collections will use these terms.";
+  } catch (err) { el("termStatus").textContent = err.message; }
+  finally { lockTerms(false); }
+};
+loadTerms();
