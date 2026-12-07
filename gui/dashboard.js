@@ -2,12 +2,17 @@
 const el = id => document.getElementById(id);
 const node = (tag, text) => Object.assign(document.createElement(tag), {textContent: text || ""});
 let selected = "", request = 0, objectURL, loading = false, dispatching = false, pendingUntil = 0;
-async function get(path, method = "GET") {
-  const response = await fetch(path, {method});
-  const data = await response.json();
+const OFFLINE = "Can't reach the Tracker app on this computer; its window may have been closed. Run " +
+  "Open Tracker.cmd, then try again. Your edits on this page are still here.";
+async function send(path, options) {
+  let response;
+  try { response = await fetch(path, options); }
+  catch { throw Error(OFFLINE); }
+  const data = await response.json().catch(() => ({}));
   if (!response.ok) throw Error(data.error || "Request failed");
   return data;
 }
+const get = (path, method = "GET") => send(path, {method});
 function inline(parent, text) {
   const pattern = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|\x60([^\x60]+)\x60/g;
   let start = 0;
@@ -129,10 +134,7 @@ el("termForm").onsubmit = async event => {
     aliases:el("aliases").value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean)};
   lockTerms(true);
   try {
-    const response = await fetch("/terms", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(data)});
-    const result = await response.json();
-    if (!response.ok) throw Error(result.error || "Unable to save settings");
-    showTerms(result);
+    showTerms(await send("/terms", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(data)}));
     el("termStatus").textContent = "Saved on GitHub. Future collections will use these terms.";
   } catch (err) { el("termStatus").textContent = err.message; }
   finally { lockTerms(false); }
