@@ -111,7 +111,9 @@ def discover(cfg: Config, now: datetime | None = None,
         return {}, []
     now = now or datetime.now(UTC)
     window = freshness(now - timedelta(days=cfg.lookback_days), now)
-    results: dict[str, datetime | None] = {}
+    # Hits per request, in rank order; interleaved at the end so a limited reading budget
+    # takes every name's best results before any name's tail.
+    ranked: list[list[tuple[str, datetime | None]]] = []
     errors: list[str] = []
     cap = cfg.brave_max_searches
     # Count retries against the request budget as well.
@@ -123,7 +125,7 @@ def discover(cfg: Config, now: datetime | None = None,
         term, page = plan.pop(0)
         for attempt in range(2):
             if not remaining:
-                return results, errors
+                return interleave(ranked), errors
             remaining -= 1
             last_requests += 1
             try:
@@ -133,7 +135,7 @@ def discover(cfg: Config, now: datetime | None = None,
                                     timeout=15, allow_redirects=False)
                 status = resp.status_code
                 if status in {401, 403, 429}:
-                    return results, [*errors, f"HTTP {status}"]
+                    return interleave(ranked), [*errors, f"HTTP {status}"]
                 if 500 <= status < 600 and attempt == 0 and remaining:
                     continue
                 if status != 200:
@@ -144,13 +146,23 @@ def discover(cfg: Config, now: datetime | None = None,
                     raise ValueError("invalid results")
                 if len(hits) >= cfg.brave_results_per_search and page < 4:
                     full.append((term, page + 1))
-                for hit in hits[:cfg.brave_results_per_search]:
-                    if (isinstance(hit, dict) and isinstance(hit.get("url"), str)
-                            and not blocked(urlsplit(hit["url"]).hostname or "")):
-                        results.setdefault(hit["url"].split("#", 1)[0], published(hit.get("page_age")))
+                ranked.append([(hit["url"].split("#", 1)[0], published(hit.get("page_age")))
+                               for hit in hits[:cfg.brave_results_per_search]
+                               if isinstance(hit, dict) and isinstance(hit.get("url"), str)
+                               and not blocked(urlsplit(hit["url"]).hostname or "")])
             except (requests.RequestException, ValueError, AttributeError):
                 errors.append("search request or response unavailable")
             break
         if not plan and full and remaining:
             plan, full = full, []
-    return results, errors
+    return interleave(ranked), errors
+
+
+def interleave(ranked: list[list[tuple[str, datetime | None]]]) -> dict[str, datetime | None]:
+    """First hit of every request, then every second hit, and so on; first sighting wins."""
+    results: dict[str, datetime | None] = {}
+    for position in range(max((len(r) for r in ranked), default=0)):
+        for hits in ranked:
+            if position < len(hits):
+                results.setdefault(*hits[position])
+    return results

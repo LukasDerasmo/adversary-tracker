@@ -47,6 +47,7 @@ class Analysis(Output):
     about_group: bool = True
     cluster: str = ""
     reason: str = ""
+    event: str = ""
 
 
 # What the model returns. It cites numbered source sentences instead of retyping them, so a
@@ -63,6 +64,10 @@ KINDS = {"reporting or analysis of something recent": True,
 
 
 class Selection(Output):
+    # Field order is generation order: the main event is named before the group's role in it, so an
+    # attribution sentence about a past attack doesn't decide relevance for an article about its fallout.
+    event: int = Field(description="Number of the sentence stating the main new thing this article reports, "
+                                   "the reason it was published")
     kind: Literal["reporting or analysis of something recent",
                   "evergreen profile, explainer, how-to, list or product page"] = Field(description=(
         "What the page is. Recent reporting includes news, research, government actions, interviews and "
@@ -70,8 +75,8 @@ class Selection(Output):
         "how-tos, multi-year lists of incidents, and product or comparison pages, even when recently dated."))
     role: Literal["main actor", "one of several actors in the reported event", "background or example only",
                   "unrelated use of the name"] = Field(description=(
-        "The group's role in what this article newly reports. 'main actor': the article is about the group's "
-        "own activity, tools, infrastructure or stolen funds, or actions taken against it (charges, seizures, "
+        "The group's role in the main event (the 'event' sentence). 'main actor': the event is the group's "
+        "own activity, tools, infrastructure or stolen funds, or an action taken against it (charges, seizures, "
         "sanctions, tracing). 'one of several actors in the reported event': the reported research or event "
         "names the group as a participant. 'background or example only': the group appears as history, "
         "context, an example, an item in a list, or as the cause of fallout the article is really about "
@@ -292,8 +297,8 @@ def analyze(article: Article, cfg: Config, ask: Ask, catalog: dict[str, str], is
                              f"got {result.summary}")
 
     result = structured(ask, Selection, "Source text is split into numbered sentences. Cite sentences by number; "
-                        "never retype them. Say what kind of page this is and the group's role in what it newly reports "
-                        "(any alias counts). "
+                        "never retype them. Name the sentence with the article's main new event, say what kind of page "
+                        "this is, and the group's role in that event (any alias counts). "
                         "Pick 3-5 distinct sentences that summarize the article's new information, keeping "
                         "attribution and uncertainty. Suggest applicable Enterprise or ICS ATT&CK "
                         "technique IDs with the number of the sentence describing each. Use an empty list where none apply.",
@@ -321,10 +326,12 @@ def analyze(article: Article, cfg: Config, ask: Ask, catalog: dict[str, str], is
         issue("unsupported_cluster", article.url, cluster[:80])
         cluster = ""
     reason = cited(result.reason) or ""
+    event = cited(result.event) or ""
     if ROLES[result.role] and not reason:
         issue("unsupported_reason", article.url, f"sentence number {result.reason}")
     return Analysis(summary=summary, sectors=[], countries=[], activity=[], techniques=techniques,
-                    about_group=ROLES[result.role] and KINDS[result.kind], cluster=cluster, reason=reason)
+                    about_group=ROLES[result.role] and KINDS[result.kind], cluster=cluster, reason=reason,
+                    event=event)
 
 
 def rollup(ask: Ask, articles: list[dict], issue: Issue) -> tuple[list[dict], bool]:

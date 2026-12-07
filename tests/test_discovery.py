@@ -189,3 +189,21 @@ def test_spare_requests_go_to_learned_terms_then_next_pages(cfg, monkeypatch):
     discovery.discover(cfg, DATE, ["VersaMem"])
     asked = [(c.kwargs["params"]["q"], c.kwargs["params"]["offset"]) for c in get.call_args_list]
     assert asked == [('"Volt Typhoon"', 0), ('"DEV-0391"', 0), ('"VersaMem"', 0), ('"Volt Typhoon"', 1), ('"Volt Typhoon"', 2)]
+
+
+def test_hits_are_interleaved_across_names():
+    ranked = [[("a1", None), ("a2", None), ("a3", None)], [("b1", None), ("a2", None)], []]
+    assert list(discovery.interleave(ranked)) == ["a1", "b1", "a2", "a3"]
+
+
+def test_search_hits_are_not_read_past_the_article_limit(cfg, monkeypatch):
+    urls = [f"https://publisher.org/{n}" for n in range(3)]
+    cfg.brave_max_searches, cfg.max_articles_per_run = 1, 1
+    cfg.sources = []
+    setup_api(monkeypatch, [response(200, [{"url": u} for u in urls])])
+    monkeypatch.setattr(discovery, "public_host", lambda u: "publisher.org")
+    text = "Andariel and Jade Sleet targeted defense contractors with malware and phishing."
+    reader = FakeReader({u: page(text + f" Case {n}.") for n, u in enumerate(urls)})
+    cfg.aliases = ["Andariel", "Jade Sleet"]
+    articles, rows = collect(cfg, reader, Seen(), DATE)
+    assert len(articles) == 1 and reader.visited == urls[:1] and rows[-1].unread == 2

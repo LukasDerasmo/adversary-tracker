@@ -178,6 +178,9 @@ def render(db: sqlite3.Connection, group: str, day: str) -> str:
     deferred = sum(row["deferred"] for row in coverage)
     if deferred:
         lines.append(f"- Matches beyond the configured limit: {deferred}")
+    unread = sum(row.get("unread", 0) for row in coverage)
+    if unread:
+        lines.append(f"- Search results not read because the article limit was reached: {unread}")
     lines.extend(f"- {plain(message)}" for message in dict.fromkeys(problems))
     lines += ["", "[ANALYST WRITES] What did the tool get wrong?", ""]
     return "\n".join(lines)

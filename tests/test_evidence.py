@@ -190,7 +190,7 @@ def test_linked_group_name_keeps_page_spacing_for_any_actor(cfg):
     sentences = ["North Korea's fictional unit (aka Lazarus Group, tracked here for training) used a loader.",
                  "The fictional analyst reviewed a system inventory.",
                  'The training team recorded "observations" in a worksheet.']
-    data = {"kind": "reporting or analysis of something recent", "role": "main actor", "reason": 1,
+    data = {"event": 1, "kind": "reporting or analysis of something recent", "role": "main actor", "reason": 1,
             "cluster": "Lazarus Group", "summary": [1, 2, 3], "techniques": [{"id": "T1082", "sentence": 2}]}
     issues = []
     result = analyze(article, cfg, lambda *_: json.dumps(data), technique_index(BUNDLE), lambda *x: issues.append(x))

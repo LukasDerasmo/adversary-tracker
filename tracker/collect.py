@@ -104,6 +104,7 @@ class Coverage:
     undated: int = 0
     requests: int = 0
     weak: int = 0
+    unread: int = 0  # search hits not read because the article limit was full
     errors: list[str] = field(default_factory=list)
 
 
@@ -305,6 +306,11 @@ def collect(cfg: Config, reader: Reader, seen: Seen, now: datetime,
                                         article_hosts=discovery.sibling_hosts(host))
                     if not allowed_url(item.url, source.hosts):
                         raise FetchError("link outside configured publisher hosts")
+                    if configured is None and len(kept) >= cfg.max_articles_per_run:
+                        # Search hits are only candidates; reading more of them can't change this run.
+                        row.unread += 1
+                        note(row.source, item.url, "over-limit", "article limit reached; not read")
+                        continue
                     key = url_key(item.url)
                     if key in seen.urls or key in visited:
                         row.duplicates += 1

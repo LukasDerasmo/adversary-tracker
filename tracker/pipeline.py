@@ -137,7 +137,8 @@ def run(cfg: Config, dry: bool = False, *, reader: Reader | None = None, ask: As
                         # so they must be recent reporting in which the group is an actor.
                         gated = article.source == discovery.NAME or not article.aliases
                         if gated and not result.about_group:
-                            note(article.source, article.url, "relevance-gate", result.reason or "not about the group")
+                            note(article.source, article.url, "relevance-gate",
+                                 "main event: " + (result.event or "?") + " | group: " + (result.reason or "?"))
                             continue
                         note(article.source, article.url, "kept", f"{len(result.summary)} verified sentences")
                         store.save_article(db, key, cfg.group_name, article, sources[article.source],

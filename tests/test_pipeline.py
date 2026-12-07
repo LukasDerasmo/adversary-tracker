@@ -157,7 +157,7 @@ def test_relevance_gate_applies_to_learned_term_and_search_matches(cfg, reader, 
     cfg.group_name = "Absent Group"
     monkeypatch.setattr(terms, "from_cache", lambda path, names: {"fictional analyst": "test provenance"})
     path = run(cfg, reader=reader, ask=ask, now=DATE)
-    assert any(e["stage"] == "relevance-gate" and e["reason"] == SENTENCES[1] for e in funnel_events)
+    assert any(e["stage"] == "relevance-gate" and SENTENCES[1] in e["reason"] for e in funnel_events)
     with closing(connect(cfg.database, True)) as db:
         assert db.execute("SELECT COUNT(*) FROM articles").fetchone()[0] == 0
         assert db.execute("SELECT provenance FROM terms WHERE term='fictional analyst'").fetchone()[0] == "test provenance"

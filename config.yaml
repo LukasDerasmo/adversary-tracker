@@ -1,7 +1,7 @@
 group_name: "Lazarus Group"
 aliases: ["TraderTraitor", "Jade Sleet", "Onyx Sleet", "Andariel", "BlueNoroff", "Sapphire Sleet", "Selective Pisces", "Diamond Sleet", "APT38", "Lazarus", "Hidden Cobra", "Labyrinth Chollima", "Nickel Academy", "TEMP.Hermit", "G0032", "Guardians of Peace", "Whois Hacking Team", "Operation Dream Job", "Stardust Chollima", "TA444", "Copernicium", "G0082", "APT45", "Silent Chollima", "Stonefly", "Plutonium", "G0138", "UNC4899", "Slow Pisces"]
 model: gemini-3.5-flash-lite
-max_articles_per_run: 40
+max_articles_per_run: 30
 max_chars_per_article: 20000
 lookback_days: 7
 user_agent: "WeeklyIntelTracker/1.0 (public reporting for analyst review)"

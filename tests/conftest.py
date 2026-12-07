@@ -40,7 +40,7 @@ class FakeReader:
 
 def article_json():
     # The model cites numbered sentences: 1-3 are SENTENCES, 4 is the "Training strings" sentence.
-    return {"kind": "reporting or analysis of something recent", "role": "main actor", "reason": 1,
+    return {"event": 1, "kind": "reporting or analysis of something recent", "role": "main actor", "reason": 1,
             "cluster": "", "summary": [1, 2, 3], "techniques": [{"id": "T1082", "sentence": 2}, {"id": "T9999", "sentence": 2}]}
 
 
