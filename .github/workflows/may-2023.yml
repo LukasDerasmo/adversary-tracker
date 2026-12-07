@@ -27,9 +27,15 @@ jobs:
           cfg.database = Path('historical/tracker.db')
           cfg.draft_directory = Path('historical')
           cfg.lookback_days = 31
+          # The two hardcoded sources are Volt Typhoon articles. config.yaml
+          # currently tracks Lazarus Group, so without this override neither
+          # article matches any alias and the run keeps 0 articles.
+          cfg.group_name = 'Volt Typhoon'
+          cfg.aliases = ['Volt Typhoon', 'DEV-0391', 'UNC3236']
           cfg.sources = [Source(name='Microsoft', kind='article', url='https://www.microsoft.com/en-us/security/blog/2023/05/24/volt-typhoon-targets-us-critical-infrastructure-with-living-off-the-land-techniques/'), Source(name='The Record', kind='article', url='https://therecord.media/chinese-hackers-behind-guam-hack-targeting-us-for-years')]
           run(cfg, now=datetime(2023,5,31,23,59,59,tzinfo=UTC))
       - uses: actions/upload-artifact@v4
         with:
           name: may-2023-report
           path: historical/
+          if-no-files-found: error
