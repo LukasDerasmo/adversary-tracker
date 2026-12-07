@@ -101,32 +101,79 @@ def test_schema_and_evidence_retry(cfg):
     values = iter(["{}", json.dumps(valid)])
     issues = []
     result = analyze(article, cfg, lambda *_: next(values), technique_index(BUNDLE), lambda *x: issues.append(x))
-    assert [t.id for t in result.techniques] == ["T1082"]
+    assert result.summary == SENTENCES and [t.id for t in result.techniques] == ["T1082"]
+    assert result.techniques[0].quote == SENTENCES[1] and result.reason == SENTENCES[0]
     assert [x[0] for x in issues] == ["schema_or_evidence", "invalid_technique"]
-    invented = "The group did something invented."
-    valid["summary"][0:1] = [invented]
+    # A sentence number outside the text drops only that item.
+    valid["summary"] = [99, 2, 3]
     issues.clear()
     result = analyze(article, cfg, lambda *_: json.dumps(valid), {}, lambda *x: issues.append(x))
-    assert result.summary == SENTENCES[1:] and ("unsupported_summary", URL, invented) in issues
-    valid["summary"][1:2] = ["Another invented sentence."]
+    assert result.summary == SENTENCES[1:] and ("unsupported_summary", URL, "sentence number 99") in issues
+    valid["summary"] = [99, 98, 3]
     assert analyze(article, cfg, lambda *_: json.dumps(valid), {}, lambda *x: None) is None
 
 
-def test_rejects_real_id_with_fabricated_quote(cfg):
+def test_rejects_real_id_cited_to_a_missing_sentence(cfg):
     data = article_json()
-    data["techniques"] = [{"id": "T1082", "quote": "This quote never appeared."}]
+    data["techniques"] = [{"id": "T1082", "sentence": 42}]
     issues = []
     result = analyze(Article("s", URL, "title", BODY, None, []), cfg, lambda *_: json.dumps(data),
                      technique_index(BUNDLE), lambda *x: issues.append(x))
     assert not result.techniques and issues[0][0] == "unsupported_technique"
 
 
-@pytest.mark.parametrize("url,sentence", [(URL + "/wrong", SENTENCES[0]), (URL, "Unverified statement.")])
-def test_rejects_uncited_claims(url, sentence):
+def test_cluster_must_be_copied_from_the_source(cfg):
+    data = article_json()
+    data["cluster"] = "an invented cluster"
     issues = []
-    fake = lambda *_: json.dumps({"claims": [{"url": url, "sentence": sentence}]})
-    assert rollup(fake, {URL: SENTENCES}, lambda *x: issues.append(x)) == []
-    assert [x[0] for x in issues].count("uncited_claim") == 2
+    result = analyze(Article("s", URL, "title", BODY, None, []), cfg, lambda *_: json.dumps(data),
+                     technique_index(BUNDLE), lambda *x: issues.append(x))
+    assert result.cluster == "" and ("unsupported_cluster", URL, "an invented cluster") in issues
+    data["cluster"] = "volt typhoon"
+    assert analyze(Article("s", URL, "title", BODY, None, []), cfg, lambda *_: json.dumps(data),
+                   technique_index(BUNDLE), lambda *x: None).cluster == "volt typhoon"
+
+
+ARTICLES = [{"url": URL, "title": "Exercise one", "cluster": "", "summary": SENTENCES},
+            {"url": URL + "/2", "title": "Exercise two", "cluster": "Volt Typhoon", "summary": SENTENCES[1:]}]
+
+
+def test_rollup_groups_articles_with_copied_labels():
+    issues = []
+    answer = {"stories": [{"label": "Volt Typhoon", "articles": [2, 1],
+                           "highlights": [{"article": 1, "sentence": 1}, {"article": 2, "sentence": 2}]}]}
+    stories, grouped = rollup(lambda *_: json.dumps(answer), ARTICLES, lambda *x: issues.append(x))
+    assert grouped and not issues
+    assert stories == [{"label": "Volt Typhoon", "urls": [URL + "/2", URL],
+                        "sentences": [{"url": URL, "sentence": SENTENCES[0]}, {"url": URL + "/2", "sentence": SENTENCES[2]}]}]
+
+
+def test_rollup_never_invents_labels_or_loses_articles():
+    issues = []
+    answer = {"stories": [{"label": "A made-up campaign", "articles": [1, 7],
+                           "highlights": [{"article": 2, "sentence": 1}, {"article": 1, "sentence": 9}]}]}
+    stories, grouped = rollup(lambda *_: json.dumps(answer), ARTICLES, lambda *x: issues.append(x))
+    assert grouped
+    assert {x[0] for x in issues} == {"unknown_article", "unsupported_label", "unsupported_highlight"}
+    # Invented label -> the article's own title; bad highlights -> its first verified sentence;
+    # the article the model left out still gets its own story.
+    assert stories == [{"label": "Exercise one", "urls": [URL], "sentences": [{"url": URL, "sentence": SENTENCES[0]}]},
+                       {"label": "Exercise two", "urls": [URL + "/2"], "sentences": [{"url": URL + "/2", "sentence": SENTENCES[1]}]}]
+    stories, grouped = rollup(lambda *_: "not json", ARTICLES, lambda *x: None)
+    assert not grouped and [s["label"] for s in stories] == ["Exercise one", "Exercise two"]
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("The U.S. Treasury sanctioned two firms. It named Jade Sleet.",
+     ["The U.S. Treasury sanctioned two firms.", "It named Jade Sleet."]),
+    ('He said "the loader is new." Then it ran again.\nA heading line\nShort one.',
+     ['He said "the loader is new."', "Then it ran again."]),
+    ("Researchers at Example Inc. tracked it (see Fig. 2). The group used it.",
+     ["Researchers at Example Inc. tracked it (see Fig. 2).", "The group used it."]),
+])
+def test_sentence_numbering(text, expected):
+    from tracker.analysis import sentences
+    assert sentences(text) == expected
 
 
 def test_linked_group_name_keeps_page_spacing_for_any_actor(cfg):
@@ -143,33 +190,27 @@ def test_linked_group_name_keeps_page_spacing_for_any_actor(cfg):
     sentences = ["North Korea's fictional unit (aka Lazarus Group, tracked here for training) used a loader.",
                  "The fictional analyst reviewed a system inventory.",
                  'The training team recorded "observations" in a worksheet.']
-    data = {"summary": sentences, "sectors": [], "countries": [{"value": "North Korea", "quote": sentences[0]}],
-            "activity": [], "techniques": [{"id": "T1082", "quote": sentences[1]}]}
+    data = {"about_group": True, "reason": 1, "cluster": "Lazarus Group", "summary": [1, 2, 3], "sectors": [],
+            "countries": [{"value": "North Korea", "sentence": 1}],
+            "activity": [{"value": "the training team", "sentence": 3}, {"value": "invented", "sentence": 3}],
+            "techniques": [{"id": "T1082", "sentence": 2}]}
     issues = []
     result = analyze(article, cfg, lambda *_: json.dumps(data), technique_index(BUNDLE), lambda *x: issues.append(x))
-    assert result and [t.id for t in result.techniques] == ["T1082"] and not issues
-    # Typography and value case are forgiven; dropped or changed words are not, and only the bad item goes.
-    trimmed = "North Korea's fictional unit used a loader."
-    data["summary"][0] = trimmed
-    data["activity"] = [{"value": "the training team", "quote": sentences[2]},
-                        {"value": "invented", "quote": "Not in the article."}]
-    issues = []
-    result = analyze(article, cfg, lambda *_: json.dumps(data), technique_index(BUNDLE), lambda *x: issues.append(x))
-    assert result.summary == sentences[1:] and trimmed not in result.summary
-    assert [d.value for d in result.activity] == ["the training team"]
-    assert {i[0] for i in issues} == {"unsupported_summary", "unsupported_detail"}
+    # Stored quotes are the source's sentences (typography normalized); only the unsupported value goes.
+    assert result.summary == sentences and [t.id for t in result.techniques] == ["T1082"]
+    assert result.countries[0].quote == sentences[0] and [d.value for d in result.activity] == ["the training team"]
+    assert issues == [("unsupported_detail", URL, "activity: invented")]
 
 
-def test_retry_prompt_names_the_rejected_sentence(cfg):
+def test_retry_prompt_names_the_rejected_selection(cfg):
     bad = article_json()
-    bad["summary"][0] = "The exercise used a made-up name."
-    bad["summary"][1] = "A second made-up sentence."
+    bad["summary"] = [97, 98]
     prompts, answers = [], iter([json.dumps(bad), json.dumps(article_json())])
-    def ask(system, payload):
+    def ask(system, payload, schema=None):
         prompts.append(system)
         return next(answers)
     result = analyze(Article("s", URL, "title", BODY, None, []), cfg, ask, technique_index(BUNDLE), lambda *x: None)
-    assert result and "Rejected:" not in prompts[0] and "The exercise used a made-up name." in prompts[1]
+    assert result and "Rejected:" not in prompts[0] and "got [97, 98]" in prompts[1]
 
 
 def test_catalog_includes_ics_techniques_and_works_without_them(cfg):

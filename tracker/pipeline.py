@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from . import cves, discovery, store
-from .analysis import Ask, analyze, gemini, load_catalog, rollup
+from .analysis import Ask, analyze, gemini, load_catalog, rollup, sentences
 from .collect import Seen, collect, funnel_events, note
 from .config import Config
 from .http import Reader
@@ -58,7 +58,7 @@ def run(cfg: Config, dry: bool = False, *, reader: Reader | None = None, ask: As
             db.execute("INSERT OR IGNORE INTO sources(name,url) VALUES (?,?)", (discovery.NAME, discovery.ENDPOINT))
             sources = {s["name"]: s["id"] for s in db.execute("SELECT id,name FROM sources ORDER BY id")}
             articles, coverage = collect(cfg, reader, store.seen_articles(db, cfg.group_name), now)
-            summaries: dict[str, list[str]] = {}
+            kept: list[dict] = []
             problems: list[str] = []
             claims = []
             calls = 0
@@ -70,10 +70,10 @@ def run(cfg: Config, dry: bool = False, *, reader: Reader | None = None, ask: As
                            (key, kind, url, detail))
                 log.warning("Model output rejected | %s | %s | %s", kind, url, detail)
 
-            def counted(system: str, payload: str) -> str:
+            def counted(system: str, payload: str, schema=None) -> str:
                 nonlocal calls
                 calls += 1
-                return model(system, payload)
+                return model(system, payload, schema)
 
             failed = False
             if articles:
@@ -81,19 +81,28 @@ def run(cfg: Config, dry: bool = False, *, reader: Reader | None = None, ask: As
                     model = ask or gemini(cfg)
                     catalog = load_catalog(cfg)
                     for article in articles:
+                        if not sentences(article.body[:cfg.max_chars_per_article]):
+                            # Nothing a summary could cite, e.g. a page of links or a video embed.
+                            problems.append(f"Skipped an article with no complete sentences in its text: {article.url}")
+                            note(article.source, article.url, "analysis-failed", "no complete sentences")
+                            continue
                         result = analyze(article, cfg, counted, catalog, issue)
                         if not result:
                             problems.append(f"Skipped an article after two invalid model responses: {article.url}")
                             note(article.source, article.url, "analysis-failed", "two invalid model responses")
                             continue
+                        if not result.about_group:
+                            note(article.source, article.url, "relevance-gate", result.reason or "not about the group")
+                            continue
                         note(article.source, article.url, "kept", f"{len(result.summary)} verified sentences")
                         store.save_article(db, key, cfg.group_name, article, sources[article.source],
                                            result, indicators(cfg, article), catalog)
-                        summaries[article.url] = result.summary
-                    if summaries:
-                        claims = rollup(counted, summaries, issue)
-                        if not claims:
-                            problems.append("The weekly model response could not be verified.")
+                        kept.append({"url": article.url, "title": article.title, "cluster": result.cluster,
+                                     "summary": result.summary})
+                    if kept:
+                        claims, grouped = rollup(counted, kept, issue)
+                        if not grouped:
+                            problems.append("The story grouping could not be verified; each article is listed on its own.")
                 except RuntimeError as exc:
                     problems.append(str(exc))
                     failed = True
@@ -104,8 +113,8 @@ def run(cfg: Config, dry: bool = False, *, reader: Reader | None = None, ask: As
                           claims=?,attempts=?,flagged_calls=? WHERE id=?""",
                        (datetime.now(UTC).isoformat(), "failed" if failed else ("partial" if problems or
                         any(c.errors for c in coverage) else "ok"), sum(c.collected for c in coverage),
-                        len(summaries), json.dumps([asdict(c) for c in coverage]), json.dumps(problems),
-                        json.dumps([c.model_dump() for c in claims]), calls, len(bad_calls), key))
+                        len(kept), json.dumps([asdict(c) for c in coverage]), json.dumps(problems),
+                        json.dumps(claims), calls, len(bad_calls), key))
             content = render(db, cfg.group_name, day)
             write_funnel(cfg, day)
         # The database is durable before the file is written. 'report' can recover the draft.

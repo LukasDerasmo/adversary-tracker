@@ -20,7 +20,7 @@ from .config import Config
 log = logging.getLogger(__name__)
 Short = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=600)]
 Issue = Callable[[str, str, str], None]
-Ask = Callable[[str, str], str]
+Ask = Callable[..., str]  # (system, payload, schema=None) -> JSON text
 
 
 class Output(BaseModel):
@@ -38,20 +38,59 @@ class Technique(Output):
 
 
 class Analysis(Output):
-    summary: list[Short] = Field(min_length=3, max_length=5)
+    """What is stored: every text field is a complete sentence copied from the stored source text."""
+    summary: list[Short] = Field(min_length=1, max_length=5)
     sectors: list[Detail] = Field(max_length=20)
     countries: list[Detail] = Field(max_length=40)
     activity: list[Detail] = Field(max_length=20)
     techniques: list[Technique] = Field(max_length=30)
+    about_group: bool = True
+    cluster: str = ""
+    reason: str = ""
 
 
-class Claim(Output):
-    url: Short
-    sentence: Short
+# What the model returns. It cites numbered source sentences instead of retyping them, so a
+# correct selection can't fail verification because of one changed character.
+class Pick(Output):
+    value: Short = Field(description="A literal value copied from the cited sentence")
+    sentence: int = Field(description="Number of the source sentence containing the value")
 
 
-class Rollup(Output):
-    claims: list[Claim] = Field(min_length=1, max_length=25)
+class TechniquePick(Output):
+    id: Short = Field(description="Enterprise or ICS ATT&CK technique ID, e.g. T1566.001")
+    sentence: int = Field(description="Number of the source sentence that describes the technique")
+
+
+class Selection(Output):
+    about_group: bool = Field(description="True only if the article reports specific activity, findings, tools, "
+                              "infrastructure or actions (arrests, seizures, sanctions) concerning the group or a "
+                              "cluster the article links to it. False for passing mentions, lists of many actors, "
+                              "profiles or explainers with no new event, and unrelated uses of the name.")
+    reason: int = Field(description="Number of the sentence that best shows how the article concerns the group; 0 if none")
+    cluster: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] = Field(
+        description="The name the article itself uses for the actor or activity cluster, copied exactly; empty if none")
+    summary: list[int] = Field(min_length=1, max_length=5,
+                               description="Numbers of 3-5 distinct sentences that best summarize the article's new information")
+    sectors: list[Pick] = Field(max_length=20)
+    countries: list[Pick] = Field(max_length=40)
+    activity: list[Pick] = Field(max_length=20)
+    techniques: list[TechniquePick] = Field(max_length=30)
+
+
+class Ref(Output):
+    article: int
+    sentence: int
+
+
+class Story(Output):
+    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)] = Field(
+        description="Short story name copied exactly from a member article's title, cluster or sentences")
+    articles: list[int] = Field(min_length=1, max_length=40, description="IDs of the articles reporting this story")
+    highlights: list[Ref] = Field(max_length=4, description="1-4 sentences that best state what is new")
+
+
+class Stories(Output):
+    stories: list[Story] = Field(min_length=1, max_length=40)
 
 
 def technique_index(bundle: dict) -> dict[str, str]:
@@ -111,13 +150,15 @@ def gemini(cfg: Config) -> Ask:
         raise RuntimeError("Analysis needs the GEMINI_API_KEY environment variable or repository secret.")
     options = types.HttpOptions(base_url="https://generativelanguage.googleapis.com", timeout=90000,
                                 retry_options=types.HttpRetryOptions(attempts=2, initial_delay=3))
-    def ask(system: str, payload: str) -> str:
+    def ask(system: str, payload: str, schema: type[BaseModel] | None = None) -> str:
         try:
             with genai.Client(api_key=os.environ["GEMINI_API_KEY"], vertexai=False, http_options=options) as client:
+                # A response schema makes the API emit only the required structure.
                 result = client.models.generate_content(
                     model=cfg.model, contents=payload,
-                    config=types.GenerateContentConfig(system_instruction=system, max_output_tokens=6000,
-                                                       response_mime_type="application/json"))
+                    config=types.GenerateContentConfig(
+                        system_instruction=system, max_output_tokens=6000, response_mime_type="application/json",
+                        response_json_schema=schema.model_json_schema() if schema else None))
                 return result.text or ""
         except errors.APIError as exc:
             # Provider messages can carry request details. Log only the numeric status.
@@ -148,7 +189,7 @@ def structured(ask: Ask, schema: type[T], instruction: str, data: Any, url: str,
     for attempt in range(2):
         raw = ""
         try:
-            raw = ask(prompt, json.dumps(data, ensure_ascii=False))
+            raw = ask(prompt, json.dumps(data, ensure_ascii=False), schema)
             value = schema.model_validate_json(raw)
             if validate:
                 validate(value)
@@ -177,70 +218,143 @@ def canon(value: str) -> str:
     return "\n".join(line.strip() for line in value.split("\n")).strip()
 
 
+# A period after these words, initials or acronyms (U.S., J.) usually doesn't end a sentence.
+ABBREVIATIONS = {"mr", "mrs", "ms", "dr", "prof", "inc", "corp", "ltd", "co", "jr", "sr", "st", "vs", "no", "fig",
+                 "approx", "etc", "gen", "col", "lt", "sgt", "rep", "sen", "gov", "dept", "jan", "feb", "mar", "apr",
+                 "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec"}
+SENTENCE_END = re.compile(r"""[.!?]['")\]]?(?=\s+['"(\[]?[A-Z0-9])""")
+COMPLETE = re.compile(r"""[.!?]['")\]]?$""")
+BOUNDARY = r"""(?:^|\n|(?<=[.!?])\s+|(?<=[.!?]['")\]])\s+)"""
+
+
+def sentences(text: str) -> list[str]:
+    """The complete sentences of the source text, in order. Summaries may only cite these."""
+    found = []
+    for line in canon(text).split("\n"):
+        start = 0
+        for match in SENTENCE_END.finditer(line):
+            word = line[start:match.start()].rsplit(" ", 1)[-1].lstrip("(\"'")
+            if match[0][0] == "." and (word.casefold() in ABBREVIATIONS or re.fullmatch(r"(?:[A-Za-z]\.)*[A-Za-z]", word)):
+                continue
+            found.append(line[start:match.end()].strip())
+            start = match.end()
+        found.append(line[start:].strip())
+    return [s for s in found if COMPLETE.search(s) and len(s.split()) >= 4 and len(s) <= 600]
+
+
+def verbatim(sentence: str, source: str) -> bool:
+    """A whole sentence of the canonical source. A substring could omit a negation."""
+    return bool(sentence and "\n" not in sentence and COMPLETE.search(sentence)
+                and re.search(BOUNDARY + re.escape(sentence) + r"(?=\s|$)", source))
+
+
 def analyze(article: Article, cfg: Config, ask: Ask, catalog: dict[str, str], issue: Issue) -> Analysis | None:
     text = article.body[:cfg.max_chars_per_article]
     source = canon(text)
-    def verbatim(sentence: str) -> bool:
-        # A substring of a sentence could omit a negation. Require sentence boundaries.
-        boundary = r"(?:^|\n|(?<=[.!?])\s+)"
-        return bool(sentence and "\n" not in sentence and re.search(r'[.!?]"?$', sentence)
-                    and re.search(boundary + re.escape(sentence) + r"(?=\s|$)", source))
+    numbered = sentences(text)
+    if not numbered:
+        return None
+    needed = min(2, len(numbered))
 
-    def check(result: Analysis) -> None:
-        # Drop only the items that fail verification, so one trimmed sentence or a lower-cased
-        # value doesn't discard every verified sentence from the article. Nothing unverified is kept.
-        summary, rejected = [], []
-        for sentence in dict.fromkeys(result.summary):
-            (summary if verbatim(canon(sentence)) else rejected).append(sentence)
-        for sentence in rejected:
-            issue("unsupported_summary", article.url, sentence[:200])
-        if len(summary) < 2:
-            raise ValueError("fewer than two summary items are complete sentences copied word for word from "
-                             "source_text, including any parentheses, acronyms and attribution. Rejected: "
-                             + " | ".join(repr(s[:200]) for s in rejected))
-        result.summary = summary
-        for field in ("sectors", "countries", "activity"):
-            kept = []
-            for detail in getattr(result, field):
-                quote = canon(detail.quote)
-                if quote in source and canon(detail.value).casefold() in quote.casefold():
-                    kept.append(detail)
-                else:
-                    issue("unsupported_detail", article.url, f"{field}: {detail.value[:80]}")
-            setattr(result, field, kept)
+    def cited(n: int) -> str | None:
+        return numbered[n - 1] if 1 <= n <= len(numbered) and verbatim(numbered[n - 1], source) else None
 
-    result = structured(ask, Analysis, "Select 3–5 distinct, complete, consecutive-word source sentences "
-                        "for an extractive summary. Copy each sentence exactly as written, including any "
-                        "parentheses, acronyms and attribution; never shorten or rephrase it. Keep attribution "
-                        "and uncertainty. For sectors, countries and activity, copy a literal value and its "
-                        "supporting quotation. Use empty lists where unknown. Suggest applicable Enterprise "
-                        "or ICS ATT&CK IDs with exact supporting quotes.",
-                        {"group": cfg.group_name, "title": article.title, "source_text": text}, article.url, issue, check)
-    if result:
-        valid = []
-        for candidate in result.techniques:
-            if candidate.id not in catalog:
-                issue("invalid_technique", article.url, candidate.id if re.fullmatch(r"T\d{4}(?:\.\d{3})?", candidate.id) else "(malformed ID)")
-            elif canon(candidate.quote) not in source:
-                issue("unsupported_technique", article.url, candidate.id)
-            elif candidate.id not in {x.id for x in valid}:
-                valid.append(candidate)
-        result.techniques = valid
-    return result
+    def check(result: Selection) -> None:
+        valid = [n for n in dict.fromkeys(result.summary) if cited(n)]
+        if len(valid) < needed:
+            raise ValueError(f"summary must list at least {needed} sentence numbers between 1 and {len(numbered)}; "
+                             f"got {result.summary}")
 
-
-def rollup(ask: Ask, summaries: dict[str, list[str]], issue: Issue) -> list[Claim]:
-    def check(result: Rollup) -> None:
-        kept = []
-        for claim in result.claims:
-            if canon(claim.sentence) in map(canon, summaries.get(claim.url, [])):
-                kept.append(claim)
+    result = structured(ask, Selection, "Source text is split into numbered sentences. Cite sentences by number; "
+                        "never retype them. Decide whether the article is about the group (any alias counts). "
+                        "Pick 3-5 distinct sentences that summarize the article's new information, keeping "
+                        "attribution and uncertainty. For sectors, countries and activity, give a literal value "
+                        "and the number of the sentence containing it. Suggest applicable Enterprise or ICS ATT&CK "
+                        "technique IDs with the number of the sentence describing each. Use empty lists where unknown.",
+                        {"group": cfg.group_name, "aliases": cfg.aliases, "title": article.title,
+                         "sentences": [{"n": n, "text": t} for n, t in enumerate(numbered, 1)]},
+                        article.url, issue, check)
+    if not result:
+        return None
+    summary = []
+    for n in dict.fromkeys(result.summary):
+        if cited(n):
+            summary.append(cited(n))
+        else:
+            issue("unsupported_summary", article.url, f"sentence number {n}")
+    details = {}
+    for field in ("sectors", "countries", "activity"):
+        details[field] = []
+        for pick in getattr(result, field):
+            quote = cited(pick.sentence)
+            if quote and canon(pick.value).casefold() in quote.casefold():
+                details[field].append(Detail(value=pick.value, quote=quote))
             else:
-                issue("uncited_claim", "", "Claim did not match a verified sentence and its source URL")
-        if not kept:
-            raise ValueError("no claim copies a verified sentence together with its own URL exactly")
-        result.claims = kept
-    result = structured(ask, Rollup, "Select the most newsworthy distinct observations across these reports. "
-                        "Copy each selected sentence and its corresponding URL exactly. Return one to 25 claims.",
-                        summaries, "", issue, check)
-    return list({(c.url, c.sentence): c for c in result.claims}.values()) if result else []
+                issue("unsupported_detail", article.url, f"{field}: {pick.value[:80]}")
+    techniques: list[Technique] = []
+    for pick in result.techniques:
+        if pick.id not in catalog:
+            issue("invalid_technique", article.url, pick.id if re.fullmatch(r"T\d{4}(?:\.\d{3})?", pick.id) else "(malformed ID)")
+        elif not cited(pick.sentence):
+            issue("unsupported_technique", article.url, pick.id)
+        elif pick.id not in {t.id for t in techniques}:
+            techniques.append(Technique(id=pick.id, quote=cited(pick.sentence)))
+    cluster = result.cluster
+    if cluster and canon(cluster).casefold() not in source.casefold():
+        issue("unsupported_cluster", article.url, cluster[:80])
+        cluster = ""
+    reason = cited(result.reason) or ""
+    if result.about_group and not reason:
+        issue("unsupported_reason", article.url, f"sentence number {result.reason}")
+    return Analysis(summary=summary, techniques=techniques, about_group=result.about_group, cluster=cluster,
+                    reason=reason, **details)
+
+
+def rollup(ask: Ask, articles: list[dict], issue: Issue) -> tuple[list[dict], bool]:
+    """Group kept articles into stories. Each article is dict(url, title, cluster, summary).
+
+    Returns stored stories {label, urls, sentences: [{url, sentence}]} and whether the model's grouping
+    passed. Labels must be copied from a member's title, cluster or verified sentences. Every article
+    ends up in exactly one story, so nothing kept disappears from What's New."""
+    def member(i: int) -> dict | None:
+        return articles[i - 1] if 1 <= i <= len(articles) else None
+
+    def check(result: Stories) -> None:
+        if not any(member(i) for story in result.stories for i in story.articles):
+            raise ValueError(f"no story lists an article ID between 1 and {len(articles)}")
+
+    data = {"articles": [{"id": i, "title": a["title"], "cluster": a["cluster"],
+                          "sentences": [{"n": n, "text": t} for n, t in enumerate(a["summary"], 1)]}
+                         for i, a in enumerate(articles, 1)]}
+    result = structured(ask, Stories, "Group these articles into stories. Articles reporting the same event, "
+                        "report or law-enforcement action belong together; never merge separate events. Label "
+                        "each story with a short name copied exactly from one of its articles' title, cluster "
+                        "or sentences. Cite 1-4 highlight sentences by article ID and sentence number.",
+                        data, "", issue, check)
+    stories, assigned = [], set()
+    for story in result.stories if result else []:
+        ids = [i for i in dict.fromkeys(story.articles) if member(i) and i not in assigned]
+        if len(ids) < len(story.articles):
+            issue("unknown_article", "", f"story {story.label[:60]!r} lists {story.articles}")
+        if not ids:
+            continue
+        assigned.update(ids)
+        texts = [t for i in ids for t in (member(i)["title"], member(i)["cluster"], *member(i)["summary"]) if t]
+        label = story.label
+        if not any(canon(label).casefold() in canon(t).casefold() for t in texts):
+            issue("unsupported_label", "", label[:120])
+            label = member(ids[0])["title"]
+        picked = []
+        for ref in story.highlights:
+            summary = member(ref.article)["summary"] if ref.article in ids else []
+            if 1 <= ref.sentence <= len(summary):
+                picked.append({"url": member(ref.article)["url"], "sentence": summary[ref.sentence - 1]})
+            else:
+                issue("unsupported_highlight", "", f"article {ref.article} sentence {ref.sentence}")
+        stories.append({"label": label, "urls": [member(i)["url"] for i in ids],
+                        "sentences": picked or [{"url": member(ids[0])["url"], "sentence": member(ids[0])["summary"][0]}]})
+    for i, a in enumerate(articles, 1):
+        if i not in assigned:
+            stories.append({"label": a["title"], "urls": [a["url"]],
+                            "sentences": [{"url": a["url"], "sentence": a["summary"][0]}]})
+    return stories, result is not None
