@@ -47,9 +47,41 @@ def test_ioc_types_are_exact_substrings():
                                  "fc00::1", "::1", "fe80::1", "999.8.8.8", "8.8.8.888",
                                  "239.1.2.3", "readme.txt", "news.publisher.com",
                                  "https://publisher.com/page", "hxxp://192[.]168[.]1[.]1",
-                                 "https://example.net/legitimate.org"])
+                                 "https://example.net/legitimate.org",
+                                 # Seen in a real Unit 42 report: product/file names, ranges, placeholders.
+                                 "Russian ASP.NET error pages", "copied as SystemHelper.py",
+                                 "the 185.82.73[.]0/24 block", "(88.80.150[.]0 – .255)", "a placeholder (your-c2[.]com)",
+                                 "203.0.113[.]255"])
 def test_false_positives(bad):
     assert not extract(bad, "https://www.publisher.com/report")
+
+
+@pytest.mark.parametrize("good,value", [("host 185.82.73[.]164 -", "185[.]82[.]73[.]164"),
+                                         ("points to manybot[.]io, a", "manybot[.]io"),
+                                         ("to api.telegram[.]org and", "api[.]telegram[.]org"),
+                                         ("the myaade.gov.gr portal", "myaade[.]gov[.]gr"),
+                                         ("C2 at 45.10.2.100 over", "45[.]10[.]2[.]100")])
+def test_real_indicators_survive_noise_filters(good, value):
+    assert value in {i.value for i in extract(good, "https://www.publisher.com/report")}
+
+
+def test_page_furniture_is_not_article_text(cfg):
+    # Unit 42 lists other reports in "Related Articles" and "Next:" links; a group named there
+    # must not make this page match. Talos tags whole posts with classes like "tag-...-newsletter".
+    page = ('<main><article class="post tag-threat-source-newsletter"><h1>Unrelated RAT</h1>'
+            '<p>The fictional analyst reviewed a system inventory in this report about a remote access tool.</p>'
+            '<div class="be__post-nav"><a class="next"><span>Next:</span> The Evolution of CyberAv3ngers</a></div>'
+            '<div class="be__nav"><div class="be-table-of-contents"><h3>Table of Contents</h3></div>'
+            '<div class="be-related-articles"><h3>Related Articles</h3><a>CyberAv3ngers targeting</a></div></div>'
+            '</article></main>').encode()
+    cfg.group_name, cfg.aliases = "CyberAv3ngers", ["Storm-0784"]
+    cfg.sources = [Source(name="Publisher", url=URL, kind="article")]
+    articles, rows = collect(cfg, FakeReader({URL: page}), Seen(), DATE)
+    assert not articles and rows[0].collected == 1
+    cfg.group_name = "Unrelated RAT"
+    (article,), _ = collect(cfg, FakeReader({URL: page}), Seen(), DATE)
+    assert "reviewed a system inventory" in article.body
+    assert "Related Articles" not in article.body and "Next:" not in article.body
 
 
 def test_catalog_excludes_revoked_deprecated_and_non_enterprise_ids():

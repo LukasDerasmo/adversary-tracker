@@ -118,14 +118,44 @@ def entries(source: Source, reader: Reader) -> list[Entry]:
                 markup = part.get("value", "")
                 if part.get("type") in {"text/html", "text/plain", "application/xhtml+xml"} and markup != item.get("summary"):
                     embedded = BeautifulSoup(markup, "html.parser")
-                    for node in embedded.select("script, style, nav, footer"):
-                        node.decompose()
+                    strip_boilerplate(embedded)
                     candidate = block_text(embedded)
                     if len(candidate) >= 200 and not candidate.endswith(("…", "...", "[…]")):
                         feed_text = candidate
                         break
             result.append(Entry(urljoin(page.url, item.link), item.get("title", ""), published, feed_text))
     return result
+
+
+BOILERPLATE_TAGS = ("script, style, nav, aside, header nav, footer, form, noscript, [hidden], "
+                    "[role=navigation], [role=complementary], [aria-hidden=true]")
+# Words in class/id names that mark page furniture: related-post lists, previous/next links,
+# tables of contents, share bars. Their link text names other reports (and other groups), so
+# leaving them in made unrelated articles match. Compared as whole words of the name.
+BOILERPLATE_WORDS = {"related", "nav", "navigation", "toc", "breadcrumb", "breadcrumbs", "pagination",
+                     "share", "sharing", "social", "newsletter", "subscribe", "comments", "recommended"}
+BOILERPLATE_PAIRS = [{"post", "nav"}, {"table", "contents"}, {"read", "more"}, {"more", "stories"}]
+
+
+def boilerplate(tag) -> bool:
+    if tag.name in {"article", "main", "body"}:
+        return False
+    # Blogs label posts with taxonomy classes ("tag-threat-source-newsletter", "category-social").
+    # Those describe the topic, not page furniture.
+    names = [n for n in [*(tag.get("class") or []), tag.get("id") or ""]
+             if not re.match(r"(?:tag|category|topic|series|format|type|post-type)[-_]", str(n).lower())]
+    words = {w for name in names for w in re.split(r"[^a-z0-9]+", str(name).lower()) if w}
+    return bool(words & BOILERPLATE_WORDS) or any(pair <= words for pair in BOILERPLATE_PAIRS)
+
+
+def strip_boilerplate(node) -> None:
+    for tag in node.select(BOILERPLATE_TAGS):
+        tag.decompose()
+    total = len(node.get_text(" ", strip=True)) or 1
+    for tag in node.find_all(boilerplate):
+        # A block holding most of the page is the article itself, whatever its class says.
+        if not tag.decomposed and len(tag.get_text(" ", strip=True)) < total / 2:
+            tag.decompose()
 
 
 def block_text(node) -> str:
@@ -156,8 +186,7 @@ def read_article(source: Source, item: Entry, reader: Reader, names: list[str]) 
     container = soup.select_one(source.body_selector)
     if not container:
         raise FetchError("could not identify article text")
-    for node in container.select("script, style, nav, aside, header nav, footer, form, noscript, [hidden], .related-posts"):
-        node.decompose()
+    strip_boilerplate(container)
     body = block_text(container)
     if not title or len(body) < 60:
         raise FetchError("article title or full text unavailable")

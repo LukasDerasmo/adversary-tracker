@@ -39,12 +39,32 @@ def public_host(host: str, publisher: str) -> bool:
                 and re.fullmatch(rf"(?:{LABEL}\.)+[a-z]{{2,63}}", host, re.I) is not None)
 
 
+PLACEHOLDER = re.compile(r"(?:^|\.)your[-_]|(?:^|[.-])(?:example|placeholder)(?:[.-]|$)", re.I)
+
+
+def noise(kind: str, raw: str, after: str) -> bool:
+    """Text that has the shape of an indicator but isn't one, by how the article writes it."""
+    if kind == "domain" and "[" not in raw and raw != raw.lower():
+        # Product and file names in prose: "ASP.NET", "SystemHelper.py". Authors write real
+        # infrastructure in lower case and usually defang it.
+        return True
+    if kind == "domain" and PLACEHOLDER.search(raw.replace("[.]", ".")):
+        return True  # "your-c2[.]com", "c2.example-host.net"
+    if kind == "ipv4":
+        last = raw.replace("[.]", ".").rsplit(".", 1)[-1]
+        # "185.82.73[.]0/24" or "88.80.150[.]0 – .255" name a range, not a host.
+        return re.match(r"\s*/\d", after) is not None or last in {"0", "255"}
+    return False
+
+
 def extract(body: str, article_url: str) -> list[Indicator]:
     found: dict[tuple[str, str], Indicator] = {}
     publisher = urlsplit(article_url).hostname or ""
     for match in PATTERN.finditer(body):
         raw = match[0]
         kind = match.lastgroup or ""
+        if noise(kind, raw, body[match.end():match.end() + 4]):
+            continue
         if kind == "url":
             raw = raw.rstrip(".,;!?")
             for left, right in [("(", ")"), ("[", "]")]:
