@@ -7,7 +7,7 @@ import tempfile
 import time
 import unicodedata
 from pathlib import Path
-from typing import Annotated, Any, Callable, TypeVar
+from typing import Annotated, Any, Callable, Literal, TypeVar
 
 import requests
 from google import genai
@@ -52,7 +52,8 @@ class Analysis(Output):
 # What the model returns. It cites numbered source sentences instead of retyping them, so a
 # correct selection can't fail verification because of one changed character.
 class Pick(Output):
-    value: Short = Field(description="A literal value copied from the cited sentence")
+    value: Short = Field(description="1-8 words copied exactly from the cited sentence, same spelling and word "
+                                     "form (e.g. 'North Korea's' not 'North Korean')")
     sentence: int = Field(description="Number of the source sentence containing the value")
 
 
@@ -61,11 +62,18 @@ class TechniquePick(Output):
     sentence: int = Field(description="Number of the source sentence that describes the technique")
 
 
+ROLES = {"main actor": True, "one of several actors in the reported event": True,
+         "background or example only": False, "unrelated use of the name": False}
+
+
 class Selection(Output):
-    about_group: bool = Field(description="True only if the article reports specific activity, findings, tools, "
-                              "infrastructure or actions (arrests, seizures, sanctions) concerning the group or a "
-                              "cluster the article links to it. False for passing mentions, lists of many actors, "
-                              "profiles or explainers with no new event, and unrelated uses of the name.")
+    role: Literal["main actor", "one of several actors in the reported event", "background or example only",
+                  "unrelated use of the name"] = Field(description=(
+        "The group's role in what this article newly reports. 'main actor': the article is about the group's "
+        "activity, tools, infrastructure, or actions taken against it (charges, seizures, sanctions). 'one of "
+        "several actors in the reported event': the reported research or event names the group as a participant. "
+        "'background or example only': the group appears as history, context, an item in a list or roundup of "
+        "many incidents, or an example in an explainer or profile. 'unrelated use of the name': another meaning."))
     reason: int = Field(description="Number of the sentence that best shows how the article concerns the group; 0 if none")
     cluster: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] = Field(
         description="The name the article itself uses for the actor or activity cluster, copied exactly; empty if none")
@@ -145,6 +153,23 @@ def load_catalog(cfg: Config) -> dict[str, str]:
     return catalog
 
 
+def api_schema(model: type[BaseModel]) -> dict:
+    """The model's JSON schema with references inlined and validator-only keys removed. The API
+    rejected the nested $ref layout of the story schema (HTTP 400 in run 47929785735)."""
+    schema = model.model_json_schema()
+    defs = schema.pop("$defs", {})
+    def inline(node: Any) -> Any:
+        if isinstance(node, dict):
+            if "$ref" in node:
+                return inline(defs[node["$ref"].rsplit("/", 1)[-1]])
+            return {k: inline(v) for k, v in node.items()
+                    if k != "additionalProperties" and not (k == "title" and isinstance(v, str))}
+        if isinstance(node, list):
+            return [inline(item) for item in node]
+        return node
+    return inline(schema)
+
+
 def gemini(cfg: Config) -> Ask:
     if not os.environ.get("GEMINI_API_KEY"):
         raise RuntimeError("Analysis needs the GEMINI_API_KEY environment variable or repository secret.")
@@ -158,11 +183,13 @@ def gemini(cfg: Config) -> Ask:
                     model=cfg.model, contents=payload,
                     config=types.GenerateContentConfig(
                         system_instruction=system, max_output_tokens=6000, response_mime_type="application/json",
-                        response_json_schema=schema.model_json_schema() if schema else None))
+                        response_json_schema=api_schema(schema) if schema else None))
                 return result.text or ""
         except errors.APIError as exc:
-            # Provider messages can carry request details. Log only the numeric status.
-            raise RuntimeError(f"Gemini API returned HTTP {exc.code}. Check free-tier access and quota.") from None
+            # Provider messages can carry request details. Log only the numeric status, plus the first
+            # words of a 400 (a rejected request shape says which field it disliked, never the key).
+            detail = f" ({' '.join(str(exc.message or '').split())[:200]})" if exc.code == 400 else ""
+            raise RuntimeError(f"Gemini API returned HTTP {exc.code}{detail}. Check free-tier access and quota.") from None
         except Exception as exc:
             raise RuntimeError(f"Gemini request failed ({type(exc).__name__}).") from None
     return ask
@@ -266,10 +293,10 @@ def analyze(article: Article, cfg: Config, ask: Ask, catalog: dict[str, str], is
                              f"got {result.summary}")
 
     result = structured(ask, Selection, "Source text is split into numbered sentences. Cite sentences by number; "
-                        "never retype them. Decide whether the article is about the group (any alias counts). "
+                        "never retype them. Decide the group's role in what the article newly reports (any alias counts). "
                         "Pick 3-5 distinct sentences that summarize the article's new information, keeping "
-                        "attribution and uncertainty. For sectors, countries and activity, give a literal value "
-                        "and the number of the sentence containing it. Suggest applicable Enterprise or ICS ATT&CK "
+                        "attribution and uncertainty. For sectors, countries and activity, copy 1-8 words exactly "
+                        "from a sentence and give that sentence's number. Suggest applicable Enterprise or ICS ATT&CK "
                         "technique IDs with the number of the sentence describing each. Use empty lists where unknown.",
                         {"group": cfg.group_name, "aliases": cfg.aliases, "title": article.title,
                          "sentences": [{"n": n, "text": t} for n, t in enumerate(numbered, 1)]},
@@ -304,9 +331,9 @@ def analyze(article: Article, cfg: Config, ask: Ask, catalog: dict[str, str], is
         issue("unsupported_cluster", article.url, cluster[:80])
         cluster = ""
     reason = cited(result.reason) or ""
-    if result.about_group and not reason:
+    if ROLES[result.role] and not reason:
         issue("unsupported_reason", article.url, f"sentence number {result.reason}")
-    return Analysis(summary=summary, techniques=techniques, about_group=result.about_group, cluster=cluster,
+    return Analysis(summary=summary, techniques=techniques, about_group=ROLES[result.role], cluster=cluster,
                     reason=reason, **details)
 
 
@@ -326,11 +353,16 @@ def rollup(ask: Ask, articles: list[dict], issue: Issue) -> tuple[list[dict], bo
     data = {"articles": [{"id": i, "title": a["title"], "cluster": a["cluster"],
                           "sentences": [{"n": n, "text": t} for n, t in enumerate(a["summary"], 1)]}
                          for i, a in enumerate(articles, 1)]}
-    result = structured(ask, Stories, "Group these articles into stories. Articles reporting the same event, "
+    try:
+        result = structured(ask, Stories, "Group these articles into stories. Articles reporting the same event, "
                         "report or law-enforcement action belong together; never merge separate events. Label "
                         "each story with a short name copied exactly from one of its articles' title, cluster "
                         "or sentences. Cite 1-4 highlight sentences by article ID and sentence number.",
-                        data, "", issue, check)
+                            data, "", issue, check)
+    except RuntimeError as exc:
+        # Every kept article is already verified; without a grouping each one is listed on its own.
+        log.warning("Story grouping unavailable: %s", exc)
+        result = None
     stories, assigned = [], set()
     for story in result.stories if result else []:
         ids = [i for i in dict.fromkeys(story.articles) if member(i) and i not in assigned]

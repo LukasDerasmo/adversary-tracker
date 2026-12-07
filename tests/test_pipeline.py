@@ -143,7 +143,7 @@ def test_relevance_gate_drops_articles_not_about_the_group(cfg, reader):
     from conftest import article_json
     from tracker.collect import funnel_events
     def ask(system, payload, schema=None):
-        return json.dumps(dict(article_json(), about_group=False, reason=2))
+        return json.dumps(dict(article_json(), role="background or example only", reason=2))
     path = run(cfg, reader=reader, ask=ask, now=DATE)
     assert any(e["stage"] == "relevance-gate" and e["reason"] == SENTENCES[1] for e in funnel_events)
     with closing(connect(cfg.database, True)) as db:

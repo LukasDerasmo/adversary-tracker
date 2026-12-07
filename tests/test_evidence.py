@@ -190,7 +190,7 @@ def test_linked_group_name_keeps_page_spacing_for_any_actor(cfg):
     sentences = ["North Korea's fictional unit (aka Lazarus Group, tracked here for training) used a loader.",
                  "The fictional analyst reviewed a system inventory.",
                  'The training team recorded "observations" in a worksheet.']
-    data = {"about_group": True, "reason": 1, "cluster": "Lazarus Group", "summary": [1, 2, 3], "sectors": [],
+    data = {"role": "main actor", "reason": 1, "cluster": "Lazarus Group", "summary": [1, 2, 3], "sectors": [],
             "countries": [{"value": "North Korea", "sentence": 1}],
             "activity": [{"value": "the training team", "sentence": 3}, {"value": "invented", "sentence": 3}],
             "techniques": [{"id": "T1082", "sentence": 2}]}
@@ -394,3 +394,19 @@ def test_learned_term_brings_in_an_unattributed_article(cfg):
     assert articles == []
     (article,), _ = collect(cfg, FakeReader({URL: page}), Seen(), DATE, {"VersaMem": "MITRE ATT&CK S1154"})
     assert article.aliases == [] and article.learned == ["VersaMem"]
+
+
+def test_api_schema_is_flat():
+    from tracker.analysis import Stories, Selection, api_schema
+    for model in (Stories, Selection):
+        text = json.dumps(api_schema(model))
+        assert "$ref" not in text and "$defs" not in text and "additionalProperties" not in text
+    story = api_schema(Stories)["properties"]["stories"]["items"]
+    assert story["properties"]["highlights"]["items"]["properties"]["sentence"]["type"] == "integer"
+
+
+def test_story_grouping_outage_lists_articles_separately():
+    def down(*_):
+        raise RuntimeError("Gemini API returned HTTP 503.")
+    stories, grouped = rollup(down, ARTICLES, lambda *x: None)
+    assert not grouped and [s["urls"] for s in stories] == [[URL], [URL + "/2"]]
