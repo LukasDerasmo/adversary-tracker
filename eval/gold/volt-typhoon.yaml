@@ -1,0 +1,80 @@
+# Gold list: real Volt Typhoon reporting published 2026-11-07 .. 2026-12-07 (30-day eval window).
+# Built 2026-12-07 from web search + Google News RSS sweeps; every date below was read from the page's own
+# article:published_time / datePublished unless marked otherwise.
+# Chosen over APT28: no APT28 / Fancy Bear / Forest Blizzard / BlueDelta / Sednit story with a confirmed in-window
+# date was found (latest APT28 reporting found: Symantec/Recorded Future HOOKEDGE coverage, Oct 2026).
+# Caveat: no new vendor technical report on Volt Typhoon appeared in the window (Lumen's "Silent Train" research
+# landed 2026-10-28, just before it). In-window stories are policy / analysis / news pieces in which Volt Typhoon
+# is a central subject, not passing mentions.
+# An article counts for a story if its URL is the primary or a listed secondary, or if its text
+# contains ALL terms of ANY match_any list (case-insensitive).
+group: Volt Typhoon
+aliases: ["Volt Typhoon", "Vanguard Panda", "BRONZE SILHOUETTE", "Dev-0391", "DEV-0391", "UNC3236", "Voltzite", "VOLTZITE", "Insidious Taurus", "G1017", "Silent Train", "KV-botnet"]
+window: {start: 2026-11-07, end: 2026-12-07}
+
+stories:
+  - id: fdd-cverc-counter-attribution
+    title: FDD analysis of China's CVERC counter-attribution campaign built around denying Volt Typhoon
+    status: confirmed
+    published: 2026-12-01
+    cluster: Volt Typhoon
+    primary: {url: https://www.fdd.org/analysis/chinese-cyber-attribution-as-a-lever-of-influence/, publisher: Foundation for Defense of Democracies, date: 2026-12-01}
+    secondary:
+      - {url: https://industrialcyber.co/reports/fdd-details-chinas-rising-cyber-influence-operation-challenging-us-threat-attribution-undermining-washington-alliances/, publisher: Industrial Cyber, date: 2026-12-03}
+    match_any: [["Volt Typhoon", "CVERC"], ["Volt Typhoon", "counter-attribution"], ["Lever of Influence", "Volt Typhoon"]]
+    facts:
+      - {fact: "After the May 2023 Volt Typhoon revelations, China's CVERC ran a multistage, coordinated influence operation of long-form technical reports to refute attribution of Volt Typhoon to China", source: https://www.fdd.org/analysis/chinese-cyber-attribution-as-a-lever-of-influence/}
+      - {fact: "The CVERC reports included its own (flawed) analysis of the technical indicators Microsoft used to tie Volt Typhoon to China; the final report was published in five languages", source: https://www.fdd.org/analysis/chinese-cyber-attribution-as-a-lever-of-influence/}
+      - {fact: "FDD (author Ben Am) called on the US and allies to coordinate public attribution, declassify intelligence where possible and sanction organizations supporting these campaigns", source: https://industrialcyber.co/reports/fdd-details-chinas-rising-cyber-influence-operation-challenging-us-threat-attribution-undermining-washington-alliances/}
+
+  - id: uscc-2026-annual-report
+    title: US-China Economic and Security Review Commission 2026 Annual Report cites Volt Typhoon pre-positioning
+    status: confirmed
+    published: 2026-11-18
+    cluster: Volt Typhoon
+    primary: {url: https://www.uscc.gov/annual-report/2026/chapter-7-collect-steal-buy-fuse-monetize-how-china-is-turning-data-into-assets-and-ammunition, publisher: U.S.-China Economic and Security Review Commission, date: 2026-11-18}
+    secondary:
+      - {url: https://www.washingtontimes.com/news/2026/nov/25/inside-ring-china-speeding-us-subversion-global-expansion-report/, publisher: The Washington Times, date: 2026-11-25}
+      - {url: https://prosperousamerica.org/u-s-china-commission-sees-advanced-tech-bifurcation-warns-on-hong-kong-and-recommends-pharmaceutical-alignment-with-india/, publisher: Coalition for a Prosperous America, date: 2026-12-02}
+    match_any: [["Volt Typhoon", "system destruction warfare"], ["Volt Typhoon", "U.S.-China Economic and Security Review Commission"], ["Volt Typhoon", "China Commission", "annual report"]]
+    facts:
+      - {fact: "USCC report says China's data aggregation supports pre-positioning campaigns such as Volt Typhoon that collect critical infrastructure data to support 'system destruction warfare' in a future conflict", source: https://www.uscc.gov/annual-report/2026/chapter-7-collect-steal-buy-fuse-monetize-how-china-is-turning-data-into-assets-and-ammunition}
+      - {fact: "Among the major threats the report highlighted were Chinese cyber operations gaining access to critical infrastructure via Volt Typhoon and Salt Typhoon", source: https://www.washingtontimes.com/news/2026/nov/25/inside-ring-china-speeding-us-subversion-global-expansion-report/}
+
+  - id: jpost-montgomery-cyberweek
+    title: Mark Montgomery (FDD) at Tel Aviv Cyberweek warns of China's Volt Typhoon foothold in US infrastructure
+    status: confirmed
+    published: 2026-11-11
+    cluster: Volt Typhoon
+    primary: {url: https://www.jpost.com/defense-and-tech/article-914557, publisher: The Jerusalem Post, date: 2026-11-11}
+    secondary: []
+    match_any: [["Volt Typhoon", "Montgomery", "Cyberweek"], ["Volt Typhoon", "Mark Montgomery"]]
+    facts:
+      - {fact: "Rear Adm. (ret.) Mark Montgomery spoke to the Jerusalem Post on the sidelines of Cyberweek at Tel Aviv University", source: https://www.jpost.com/defense-and-tech/article-914557}
+      - {fact: "Montgomery pointed to Volt Typhoon as a particularly concerning example of Beijing compromising US infrastructure and keeping access exploitable in a future crisis", source: https://www.jpost.com/defense-and-tech/article-914557}
+
+  - id: us-outage-wave-volt-typhoon
+    title: November 2026 US tech outage wave (Microsoft, FAA ground stop, NSA) revives Volt Typhoon pre-positioning concerns
+    status: confirmed
+    published: 2026-11-20
+    cluster: Volt Typhoon
+    primary: {url: https://www.foxnews.com/politics/tech-outage-cascade-exposes-us-vulnerabilities-foreign-cyber-threats, publisher: Fox News, date: 2026-11-20}
+    secondary:
+      - {url: https://foreignpolicy.com/2026/11/20/us-tech-outages-ai-national-security-cybersecurity-ground-stop/, publisher: Foreign Policy, date: 2026-11-20}
+      - {url: https://hackernoon.com/the-outages-may-be-unrelated-the-strategic-window-isnt, publisher: HackerNoon, date: 2026-12-01}
+    match_any: [["Volt Typhoon", "outage", "FAA"], ["Volt Typhoon", "outages", "Microsoft"]]
+    facts:
+      - {fact: "Fox News recalled the 2024 US warning that Volt Typhoon had infiltrated American communications, energy, transportation and water systems, and noted research published the previous month showing the group kept targeting networks via a separate operation", source: https://www.foxnews.com/politics/tech-outage-cascade-exposes-us-vulnerabilities-foreign-cyber-threats}
+      - {fact: "On Nov. 12 Microsoft announced a massive outage affecting some 430 million users, followed a day later by an FAA order grounding flights", source: https://foreignpolicy.com/2026/11/20/us-tech-outages-ai-national-security-cybersecurity-ground-stop/}
+      - {fact: "Foreign Policy column notes Volt Typhoon had access to US critical infrastructure for at least five years before its activity was widely reported", source: https://foreignpolicy.com/2026/11/20/us-tech-outages-ai-national-security-cybersecurity-ground-stop/}
+
+unconfirmed:
+  - {id: nacionale-volt-typhoon-explainer, title: "What is Volt Typhoon? The China-linked hackers found inside US power and water utilities (ties to Pentagon FORTRESS 90-day plan)", url: https://www.nacionale.com/en/articles/what-is-volt-typhoon-chinese-hackers-us-power-grid-utilities-pentagon-90-day-plan, reason: "Page returns 403 to curl and WebFetch; only Google News RSS gives 2026-11-13, not the page itself"}
+  - {id: cisa-ir223-hunting-volt-typhoon, title: "CISA IR223 Anatomy of an Attack Series - Hunting the Hidden: Volt Typhoon (instructor-led webinar)", url: https://www.cisa.gov/resources-tools/training/ir223-anatomy-attack-series-hunting-hidden-volt-typhoon, reason: "Page datetime 2026-11-18 is the training event date, not a publication date; listing is a training page, not reporting"}
+
+excluded:
+  - {id: lumen-silent-train, title: "Black Lotus Labs (Lumen) details Volt Typhoon 'Silent Train' covert network used in four zero-day campaigns", url: https://cyberscoop.com/volt-typhoon-silent-train-covert-ephemeral-network-black-lotus-labs/, date: 2026-10-28, reason: "outside window (also BleepingComputer 2026-10-28, Nextgov 2026-10-28, Security Affairs 2026-10-29)"}
+  - {id: talos-sdwan-silent-train, title: "Cisco SD-WAN zero-day exploitation tied to Volt Typhoon's Silent Train network", url: https://www.securityweek.com/cisco-sd-wan-zero-day-exploitation-tied-to-volt-typhoons-silent-train-network/, date: 2026-10-29, reason: "outside window"}
+  - {id: industrialcyber-silent-train, title: "Industrial Cyber on Lumen's Silent Train research", url: https://industrialcyber.co/critical-infrastructure/lumen-details-volt-typhoons-silent-train-framework-exploiting-zero-days-to-target-us-critical-infrastructure-sites/, date: 2026-11-02, reason: "outside window (5 days before start)"}
+  - {id: snopes-fortress-90-days, title: "Snopes fact-check of Pentagon FORTRESS 90-day off-grid base plan", url: https://www.snopes.com/fact-check/pentagon-fortress-initiative-90-days/, date: 2026-10-26, reason: "outside window"}
+  - {id: cyberscoop-tech-debt-oped, title: "Government tech debt is a national security risk (op-ed)", url: https://cyberscoop.com/government-tech-debt-national-security-risk-op-ed/, date: 2026-11-18, reason: "in window but Volt Typhoon is only a passing mention in a list of past Chinese operations; not a Volt Typhoon story"}
