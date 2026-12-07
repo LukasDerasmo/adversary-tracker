@@ -32,7 +32,8 @@ def test_dedupe_keys():
 
 
 def test_ioc_types_are_exact_substrings():
-    hashes = ["a" * 32, "b" * 40, "c" * 64]
+    hashes = ["d41d8cd98f00b204e9800998ecf8427e", "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+              "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"]
     body = " ".join(["8[.]8[.]8[.]8", "2606:4700:4700::1111", "outside[.]net",
                      "hxxps://outside[.]net/a?q=1,", "cve-2023-12345", *hashes])
     values = extract(body, URL)
@@ -59,7 +60,6 @@ def test_false_positives(bad):
 @pytest.mark.parametrize("good,value", [("host 185.82.73[.]164 -", "185[.]82[.]73[.]164"),
                                          ("points to manybot[.]io, a", "manybot[.]io"),
                                          ("to api.telegram[.]org and", "api[.]telegram[.]org"),
-                                         ("the myaade.gov.gr portal", "myaade[.]gov[.]gr"),
                                          ("C2 at 45.10.2.100 over", "45[.]10[.]2[.]100")])
 def test_real_indicators_survive_noise_filters(good, value):
     assert value in {i.value for i in extract(good, "https://www.publisher.com/report")}
@@ -311,3 +311,47 @@ def test_adjacent_card_values_do_not_merge(cfg):
     cves = sorted(i.value for i in extract(article.body, URL) if i.kind == "cve")
     assert cves == ["CVE-2021-21551", "CVE-2025-49113"]
     assert "The group, Lazarus Group, reused tooling." in article.body
+
+
+@pytest.mark.parametrize("text,value", [
+    ("C2: evil-domain(.)com was used", "evil-domain[.]com"),
+    ("beacon to update[dot]badhost[dot]net daily", "update[.]badhost[.]net"),
+    ("payload at hxxps[://]files[.]badhost[.]net/a.bin then", "hxxps://files[.]badhost[.]net/a[.]bin"),
+    ("IP 45{.}10{.}2{.}100 hosted it", "45[.]10[.]2[.]100"),
+])
+def test_defanged_forms(text, value):
+    assert value in {i.value for i in extract(text, "https://www.publisher.com/report")}
+
+
+@pytest.mark.parametrize("bad", [
+    "0" * 64, "0" * 32, "f" * 40, "1234567890" * 4,          # placeholders and long decimal numbers
+    "installed version 2.1.0.3 of the agent", "build 4.2.1.9 shipped",  # version numbers, not hosts
+    "see https://www.justice.gov/opa/pr/some-release for details",      # government citation
+    "the myaade.gov.gr portal",  # a government site named in a report is what was impersonated
+    "per hxxps://unit42.paloaltonetworks.com/report",
+    "private 192.168.10.5 and 10.0.0.8 and 172.16.4.4 hosts",
+])
+def test_not_indicators(bad):
+    assert not extract(bad, "https://www.publisher.com/report")
+
+
+def test_configured_publishers_are_citations():
+    text = "first reported by hxxps://newsdesk[.]example-news[.]org/story and C2 bad-c2[.]net"
+    values = {i.value for i in extract(text, "https://www.publisher.com/report", {"newsdesk.example-news.org"})}
+    assert values == {"bad-c2[.]net"}
+
+
+def test_vendor_ioc_table_and_code_block(cfg):
+    # Vendors list IOCs in tables and <pre> blocks; each cell or line must come out on its own.
+    page = ('<main><h1>Report</h1><p>The Lazarus Group operators used the loader below.</p>'
+            '<table><tr><th>Indicator</th><th>Type</th></tr>'
+            '<tr><td>d41d8cd98f00b204e9800998ecf8427e</td><td>MD5</td></tr>'
+            '<tr><td>185.82.73[.]164</td><td>C2</td></tr></table>'
+            '<pre><code>hxxps://cdn-update[.]live/payload\nsync-drive[.]net</code></pre></main>').encode()
+    cfg.group_name, cfg.aliases = "Lazarus Group", []
+    cfg.sources = [Source(name="Publisher", url=URL, kind="article")]
+    (article,), _ = collect(cfg, FakeReader({URL: page}), Seen(), DATE)
+    values = {i.value for i in extract(article.body, URL)}
+    assert values == {"d41d8cd98f00b204e9800998ecf8427e", "185[.]82[.]73[.]164",
+                      "hxxps://cdn-update[.]live/payload", "sync-drive[.]net"}
+    assert all(article.body[i.start:i.start + len(i.raw)] == i.raw for i in extract(article.body, URL))

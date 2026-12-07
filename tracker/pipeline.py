@@ -17,7 +17,9 @@ log = logging.getLogger(__name__)
 
 
 def indicators(cfg: Config, article):
-    return cves.verified(extract(article.body, article.url), cfg.attack_cache.with_name("cves.json"),
+    # Links to any configured publisher are citations of other reporting, not indicators.
+    references = {host for source in cfg.sources for host in source.hosts if host}
+    return cves.verified(extract(article.body, article.url, references), cfg.attack_cache.with_name("cves.json"),
                          cfg.user_agent)
 
 

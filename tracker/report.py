@@ -10,7 +10,7 @@ from urllib.parse import quote, urlsplit
 import yaml
 
 from .config import Config
-from .indicators import extract
+from .indicators import abused_service, extract
 
 
 def slug(group: str) -> str:
@@ -68,7 +68,9 @@ def story_lines(db: sqlite3.Connection, stories: list[dict], articles: list, url
                 clusters.append(name)
         techniques = [r["id"] for r in db.execute(
             f"SELECT DISTINCT id FROM techniques WHERE article IN ({marks}) ORDER BY id", ids)]
-        iocs = db.execute(f"SELECT COUNT(DISTINCT type || value) FROM iocs WHERE article IN ({marks})", ids).fetchone()[0]
+        iocs = len({(r["type"], r["value"]) for r in db.execute(
+            f"SELECT type, value FROM iocs WHERE article IN ({marks})", ids)
+            if not (r["type"] in {"domain", "url"} and abused_service(r["value"]))})
         lines += [f"### {plain(story['label'])}", ""]
         lines += [f'- “{display_sentence(c["sentence"], c["url"])}” {urls[c["url"]]}'
                   for c in story["sentences"] if c["url"] in urls]
@@ -130,12 +132,19 @@ def render(db: sqlite3.Connection, group: str, day: str) -> str:
               "| Type | Value | Source |", "| --- | --- | --- |"]
     iocs = db.execute("""SELECT i.type,i.value,a.url FROM iocs i JOIN articles a ON a.id=i.article
         JOIN runs r ON r.id=a.run WHERE r.grp=? AND r.day=? ORDER BY i.type,i.value,a.id""", (group, day)).fetchall()
-    for i in iocs:
+    services = [i for i in iocs if i["type"] in {"domain", "url"} and abused_service(i["value"])]
+    iocs = [i for i in iocs if i not in services]
+    def code(value: str) -> str:
         # Code spans keep indicators inert. Encode punctuation that could end the table or span.
-        value = i["value"].replace(chr(96), "%60").replace("|", "%7C")
-        lines.append(f'| {i["type"].upper()} | {chr(96)}{value}{chr(96)} | {urls[i["url"]]} |')
+        return chr(96) + value.replace(chr(96), "%60").replace("|", "%7C") + chr(96)
+    for i in iocs:
+        lines.append(f'| {i["type"].upper()} | {code(i["value"])} | {urls[i["url"]]} |')
     if not iocs:
         lines.append("| — | No candidate indicators | — |")
+    if services:
+        # Legitimate platforms the reporting says were abused: tradecraft, not blockable indicators.
+        lines += ["", "### Abused services", ""]
+        lines.extend(f'- {code(i["value"])} {urls[i["url"]]}' for i in services)
     lines += ["", "## Sources", ""]
     lines.extend(f'{n}. {link(a["url"], a["title"])}' for n, a in enumerate(articles, 1))
     if not articles:

@@ -80,3 +80,16 @@ def test_abused_services(value, expected):
 
 def test_norm_url():
     assert norm_url("https://www.Example.com/a/b/") == norm_url("http://example.com/a/b")
+
+
+def test_abused_services_are_listed_outside_the_ioc_table(cfg, tmp_path):
+    from conftest import BODY, DATE, FakeReader
+    from tracker.evaluate import ioc_table
+    html = f"<main><h1>Training fixture</h1><p>{BODY} It pulled code from hxxps://raw[.]githubusercontent[.]com/x/y today.</p></main>"
+    draft = run(cfg, ask=fake_ask, reader=FakeReader({URL: html.encode()}), now=DATE)
+    table = ioc_table(draft)
+    assert "hxxps://indicator[.]net/path" in table and not any("github" in v for v in table)
+    abused = draft.read_text(encoding="utf-8").split("### Abused services", 1)[1].split("\n## ", 1)[0]
+    assert "`hxxps://raw[.]githubusercontent[.]com/x/y`" in abused
+    _, result = evaluate(load_gold(gold_file(tmp_path)), cfg.database, [], draft)
+    assert result["ioc"]

@@ -6,12 +6,14 @@ from urllib.parse import urlsplit
 
 from .http import suffixes
 
-DOT = r"(?:\.|\[\.\])"
+# Defanged forms vendors use: 1.2.3[.]4, evil(.)com, evil[dot]com, evil{.}com, hxxps[:]//, hxxps[://].
+DOT = r"(?:\.|\[\.\]|\(\.\)|\{\.\}|\[dot\]|\(dot\))"
+UNDEFANG = re.compile(r"\[\.\]|\(\.\)|\{\.\}|\[dot\]|\(dot\)", re.I)
 LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 V4 = rf"(?:\d{{1,3}}{DOT}){{3}}\d{{1,3}}"
 DOMAIN = rf"(?:{LABEL}{DOT})+[a-z]{{2,63}}"
 PATTERN = re.compile(
-    rf"(?P<url>(?:https?|hxxps?)(?::|\[:\])//[^\s<>\"'|]+)"
+    rf"(?P<url>(?:https?|hxxps?)(?::|\[:\])//[^\s<>\"'|]+|(?:https?|hxxps?)\[://\][^\s<>\"'|]+)"
     rf"|(?<![\w.-])(?P<ipv6>(?:[0-9a-f]{{0,4}}:){{2,}}(?:{V4}|[0-9a-f]{{0,4}}))(?![\w:])"
     rf"|(?<![\w.-])(?P<ipv4>{V4})(?![\w-]|\.\d)"
     rf"|(?<![\w.@-])(?P<domain>{DOMAIN})(?![\w-]|\.[a-z0-9])"
@@ -56,46 +58,81 @@ ABUSED_SERVICES = {
 }
 
 
+# Publishers of original research and government notices. Links to them in an article are
+# citations, not indicators. Not group-specific; configured source hosts are added at run time.
+REFERENCE_HOSTS = {
+    "unit42.paloaltonetworks.com", "paloaltonetworks.com", "talosintelligence.com", "cisco.com", "ahnlab.com",
+    "securelist.com", "kaspersky.com", "mandiant.com", "proofpoint.com", "security.com", "broadcom.com",
+    "symantec.com", "recordedfuture.com", "welivesecurity.com", "eset.com", "sentinelone.com", "crowdstrike.com",
+    "jamf.com", "checkpoint.com", "trendmicro.com", "fortinet.com", "volexity.com", "huntress.com", "zscaler.com",
+    "elastic.co", "lumen.com", "mitre.org", "attack.mitre.org", "virustotal.com", "nvd.nist.gov", "cve.org",
+    "first.org", "ncsc.gov.uk", "nis.go.kr", "jpcert.or.jp", "europa.eu", "bleepingcomputer.com",
+    "thehackernews.com", "therecord.media", "securityweek.com", "cyberscoop.com", "theregister.com",
+    "darkreading.com", "securityaffairs.com", "helpnetsecurity.com", "reuters.com", "bloomberg.com",
+    "wired.com", "techcrunch.com", "nytimes.com", "washingtonpost.com", "wsj.com", "bbc.co.uk", "bbc.com",
+}
+
+
+def reference_host(value: str, extra: set[str] = frozenset()) -> bool:
+    """True for a link to a government site or a research/news publisher (a citation, not an indicator)."""
+    host = host_of(value)
+    if re.search(r"\.(?:gov|mil)(?:\.[a-z]{2})?$|\.go\.kr$|\.go\.jp$|\.gc\.ca$", host):
+        return True
+    return any(host == s or host.endswith("." + s) for s in REFERENCE_HOSTS | set(extra))
+
+
+def host_of(value: str) -> str:
+    text = UNDEFANG.sub(".", value).replace("[:]", ":").replace("[://]", "://")
+    text = re.sub(r"^hxxp", "http", text, flags=re.I)
+    host = (urlsplit(text).hostname if "://" in text else text.split("/")[0]) or ""
+    return host.lower().rstrip(".")
+
+
 def abused_service(value: str) -> bool:
     """True for a domain or URL on a well-known legitimate platform (or its subdomains)."""
-    text = value.replace("[.]", ".").replace("hxxp", "http").replace("[:]", ":")
-    host = (urlsplit(text).hostname if "://" in text else text.split("/")[0]) or ""
-    host = host.lower().rstrip(".")
+    host = host_of(value)
     return any(host == s or host.endswith("." + s) for s in ABUSED_SERVICES)
 
 
 PLACEHOLDER = re.compile(r"(?:^|\.)your[-_]|(?:^|[.-])(?:example|placeholder)(?:[.-]|$)", re.I)
 
 
-def noise(kind: str, raw: str, after: str) -> bool:
+def noise(kind: str, raw: str, after: str, before: str = "") -> bool:
     """Text that has the shape of an indicator but isn't one, by how the article writes it."""
+    if kind == "digest" and (len(set(raw.lower())) < 6 or raw.isdigit()):
+        return True  # all-zero or repeated placeholders, and long decimal numbers
+    if (kind == "ipv4" and "[" not in raw
+            and re.search(r"\b(?:version|ver\.?|build|release|update|firmware|patch)\s*$", before, re.I)):
+        return True  # "version 2.1.0.3" is a version number, not a host
     if kind == "domain" and "[" not in raw and raw != raw.lower():
         # Product and file names in prose: "ASP.NET", "SystemHelper.py". Authors write real
         # infrastructure in lower case and usually defang it.
         return True
-    if kind == "domain" and PLACEHOLDER.search(raw.replace("[.]", ".")):
+    if kind == "domain" and PLACEHOLDER.search(UNDEFANG.sub(".", raw)):
         return True  # "your-c2[.]com", "c2.example-host.net"
     if kind == "ipv4":
-        last = raw.replace("[.]", ".").rsplit(".", 1)[-1]
+        last = UNDEFANG.sub(".", raw).rsplit(".", 1)[-1]
         # "185.82.73[.]0/24" or "88.80.150[.]0 – .255" name a range, not a host.
         return re.match(r"\s*/\d", after) is not None or last in {"0", "255"}
     return False
 
 
-def extract(body: str, article_url: str) -> list[Indicator]:
+def extract(body: str, article_url: str, references: set[str] = frozenset()) -> list[Indicator]:
     found: dict[tuple[str, str], Indicator] = {}
     publisher = urlsplit(article_url).hostname or ""
     for match in PATTERN.finditer(body):
         raw = match[0]
         kind = match.lastgroup or ""
-        if noise(kind, raw, body[match.end():match.end() + 4]):
+        if noise(kind, raw, body[match.end():match.end() + 4], body[max(0, match.start() - 12):match.start()]):
+            continue
+        if kind in {"url", "domain"} and reference_host(raw, references):
             continue
         if kind == "url":
             raw = raw.rstrip(".,;!?")
             for left, right in [("(", ")"), ("[", "]")]:
                 while raw.endswith(right) and raw.count(right) > raw.count(left):
                     raw = raw[:-1]
-        value = raw.replace("[.]", ".").replace("[:]", ":")
+        value = UNDEFANG.sub(".", raw).replace("[://]", "://").replace("[:]", ":")
         if kind in {"ipv4", "ipv6", "domain"}:
             value = value.lower()
             if not public_host(value, publisher):
