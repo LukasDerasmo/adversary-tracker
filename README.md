@@ -44,10 +44,12 @@ python -m pytest -q
 
 The dry run contacts publishers, shows what each returned and lists new matches with their aliases and candidate indicators. It opens an existing database read-only. Tests use local fixtures and block network access.
 
+To include Brave discovery in a local dry run, set `BRAVE_SEARCH_API_KEY` in the same terminal before running Tracker. In PowerShell 7+, use `$env:BRAVE_SEARCH_API_KEY = Read-Host -MaskInput 'Brave Search key'`. The `Brave Search` line in the collection log shows candidate and match counts. Dry runs use no Gemini tokens, and Brave requests count toward your Brave quota.
+
 | Command | Result |
 | --- | --- |
 | `python -m tracker run` | Collect articles, analyze new matches and save a draft. |
-| `python -m tracker run --dry-run` | Preview collection with no API charges or database changes. |
+| `python -m tracker run --dry-run` | Preview collection without calling Gemini or changing the database. |
 | `python -m tracker report --date 2026-12-07` | Rebuild that UTC date's generated draft from SQLite. This replaces the local draft file. Save analyst edits first. |
 | `python -m tracker stats` | Read daily counts, model errors and the percentage of model calls that returned a rejected item. |
 
