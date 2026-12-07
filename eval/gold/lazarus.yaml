@@ -146,6 +146,11 @@ labels:
   # Run 47940218790: weekly roundup whose Lazarus item is court orders served on the wallets holding
   # the stolen funds (ADGM orders 11-18, served 12-01) and the DOJ forfeiture claim (11-23).
   - {url: "https://www.bankinfosecurity.com/cryptohack-roundup-apechain-pauses-after-99m-theft-a-33596", relevant: true, note: "court orders and forfeiture against the stolen Binance funds"}
+  # Independent review of run 47944104804: these matched gold stories only by keyword. A label
+  # now outranks a keyword match (an article listed in a story always counts for it).
+  - {url: "https://cartademexico.com/nota/lazarus-y-la-doctrina-norcoreana-de-disuasion-1", relevant: true, note: "commentary centered on Lazarus (El Universal syndication); FaceStealer appears only as an illustration"}
+  - {url: "https://cybersecuritynews.com/fbi-warns-artex-automated-cyberattacks/", relevant: false, note: "FBI ARTEX alert; Onyx Sleet only in one recap line of Microsoft's list"}
+  - {url: "https://intel.threadlinqs.com/threat/TL-2026-7329", relevant: false, note: "AI-written restatement of the Unit 42 report (aggregator)"}
   # Business fallout; the group is background:
   - {url: "https://cryptonews.net/news/security/33862807/", relevant: false, note: "Abu Dhabi FSRA reviews Binance governance"}
   - {url: "https://tyriantrade.com/social/home/post/eacea1c3-e49c-4873-a38c-372cd666e04c", relevant: false, note: "repost of the FSRA review story"}

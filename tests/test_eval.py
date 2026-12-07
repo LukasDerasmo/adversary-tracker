@@ -106,3 +106,17 @@ def test_abused_services_are_listed_outside_the_ioc_table(cfg, tmp_path):
     assert "`hxxps://raw[.]githubusercontent[.]com/x/y`" in abused
     _, result = evaluate(load_gold(gold_file(tmp_path)), cfg.database, [], draft)
     assert result["ioc"]
+
+
+def test_a_label_outranks_a_keyword_match_but_not_a_listed_url(cfg, reader, tmp_path, monkeypatch):
+    monkeypatch.setattr(cves, "lookup", lambda cve, ua: True)
+    run(cfg, ask=fake_ask, reader=reader, now=DATE)
+    keyword = ("  - id: keyword-only\n    title: Matched by name only\n    status: confirmed\n"
+               "    primary: {url: https://elsewhere.test/k, publisher: Other, date: 2026-12-01}\n"
+               "    match_any: [[\"Volt Typhoon\"]]\n")
+    label = f"labels:\n  - {{url: {URL}, relevant: false, note: explainer}}\n"
+    # The fixture story lists the URL, so it still counts; the keyword-only story does not.
+    text, _ = evaluate(load_gold(gold_file(tmp_path, keyword + label)), cfg.database, [])
+    assert "| gold: fixture |" in text and "keyword-only** — MISSED" in text
+    text, _ = evaluate(load_gold(gold_file(tmp_path, keyword)), cfg.database, [])
+    assert "| gold: fixture, keyword-only |" in text

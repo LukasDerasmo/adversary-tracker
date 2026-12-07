@@ -47,7 +47,8 @@ BLOCKED_HOSTS = {"wikipedia.org", "wikimedia.org", "youtube.com", "youtu.be", "x
 # Headline aggregators: their item pages restate another outlet's article (often as an AI summary)
 # with no reporting of their own; the original is the source worth reading.
 AGGREGATOR_HOSTS = {"zerohour.day", "news.google.com", "flipboard.com", "ground.news", "newsnow.co.uk",
-                    "techmeme.com", "allsides.com", "feedly.com", "inoreader.com", "newsbreak.com"}
+                    "techmeme.com", "allsides.com", "feedly.com", "inoreader.com", "newsbreak.com",
+                    "headtopics.com", "threadlinqs.com"}
 
 
 def blocked(host: str) -> bool:

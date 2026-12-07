@@ -2,6 +2,7 @@ from contextlib import closing
 import hashlib
 import json
 import re
+import sqlite3
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -15,7 +16,7 @@ from tracker.http import FetchError, Page, Reader
 from tracker.pipeline import run
 from tracker.report import render
 from tracker.store import connect
-from conftest import BODY, DATE, HTML, SENTENCES, URL, FakeReader, fake_ask
+from conftest import BODY, DATE, HTML, SENTENCES, URL, FakeReader, article_json, fake_ask
 
 
 def test_full_draft_and_persistent_dedupe(cfg, reader):
@@ -182,3 +183,14 @@ def test_parallel_analysis_counts_calls_and_rejections(cfg):
         # 2 articles (one retried) + 1 grouping call = 4 calls; flagged: the invalid response and
         # one dropped technique ID per article.
         assert db.execute("SELECT attempts, flagged_calls, kept FROM runs").fetchone()[:] == (4, 3, 2)
+
+
+@pytest.mark.parametrize("role,expected", [("main actor", True), ("one of several actors in the reported event", False)])
+def test_indicators_are_kept_only_where_the_group_is_the_main_actor(cfg, reader, role, expected):
+    def ask(system, payload, schema=None):
+        if "sentences" in json.loads(payload):
+            return json.dumps(dict(article_json(), role=role))
+        return fake_ask(system, payload, schema)
+    run(cfg, ask=ask, reader=reader, now=DATE)
+    db = sqlite3.connect(cfg.database)
+    assert bool(db.execute("SELECT COUNT(*) FROM iocs").fetchone()[0]) is expected

@@ -1,5 +1,6 @@
 """Model text must pass a schema and evidence checks before reaching the report."""
 import json
+from datetime import date, timedelta
 import logging
 import os
 import re
@@ -45,6 +46,7 @@ class Analysis(Output):
     activity: list[Detail] = Field(max_length=20)
     techniques: list[Technique] = Field(max_length=30)
     about_group: bool = True
+    main: bool = False  # the group is the main actor: only then are the article's indicators the group's
     cluster: str = ""
     reason: str = ""
     event: str = ""
@@ -286,6 +288,39 @@ def verbatim(sentence: str, source: str) -> bool:
                 and re.search(BOUNDARY + re.escape(sentence) + r"(?=\s|$)", source))
 
 
+MONTHS = {m: n for n, names in enumerate(
+    [("jan", "january"), ("feb", "february"), ("mar", "march"), ("apr", "april"), ("may",), ("jun", "june"),
+     ("jul", "july"), ("aug", "august"), ("sep", "sept", "september"), ("oct", "october"), ("nov", "november"),
+     ("dec", "december")], 1) for m in names}
+FULL_DATE = re.compile(r"\b(?P<m>[A-Z][a-z]{2,8})\.? (?P<d>\d{1,2}),? (?P<y>20\d\d)\b"
+                       r"|\b(?P<d2>\d{1,2}) (?P<m2>[A-Z][a-z]{2,8}) (?P<y2>20\d\d)\b"
+                       r"|\b(?P<y3>20\d\d)-(?P<m3>\d\d)-(?P<d3>\d\d)\b")
+
+
+def event_dates(sentence: str) -> list[date]:
+    """Full dates (day, month and year) written in a sentence. Years alone ("in 2025") are not dates."""
+    found = []
+    for m in FULL_DATE.finditer(sentence):
+        try:
+            if m["y"]:
+                found.append(date(int(m["y"]), MONTHS[m["m"].lower()], int(m["d"])))
+            elif m["y2"]:
+                found.append(date(int(m["y2"]), MONTHS[m["m2"].lower()], int(m["d2"])))
+            else:
+                found.append(date(int(m["y3"]), int(m["m3"]), int(m["d3"])))
+        except (KeyError, ValueError):
+            pass
+    return found
+
+
+def stale_event(event: str, start: date, margin_days: int = 30) -> bool:
+    """True when the main-event sentence dates the event well before the window: a page republished
+    or updated recently about something old (run 47944104804: "On March 30, 2026, axios ... was
+    compromised", in a two-year list of incidents kept for a December window)."""
+    dates = event_dates(event)
+    return bool(dates) and max(dates) < start - timedelta(days=margin_days)
+
+
 def analyze(article: Article, cfg: Config, ask: Ask, catalog: dict[str, str], issue: Issue) -> Analysis | None:
     text = article.body[:cfg.max_chars_per_article]
     source = canon(text)
@@ -337,7 +372,8 @@ def analyze(article: Article, cfg: Config, ask: Ask, catalog: dict[str, str], is
     if ROLES[result.role] and not reason:
         issue("unsupported_reason", article.url, f"sentence number {result.reason}")
     return Analysis(summary=summary, sectors=[], countries=[], activity=[], techniques=techniques,
-                    about_group=ROLES[result.role] and KINDS[result.kind], cluster=cluster, reason=reason,
+                    about_group=ROLES[result.role] and KINDS[result.kind],
+                    main=result.role == "main actor" and KINDS[result.kind], cluster=cluster, reason=reason,
                     event=event)
 
 

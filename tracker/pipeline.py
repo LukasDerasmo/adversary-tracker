@@ -3,11 +3,11 @@ from concurrent.futures import ThreadPoolExecutor
 import logging
 from contextlib import closing
 from dataclasses import asdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from . import cves, discovery, store, terms
-from .analysis import Ask, analyze, gemini, load_catalog, rollup, sentences
+from .analysis import Ask, analyze, gemini, load_catalog, rollup, sentences, stale_event
 from .collect import Seen, collect, funnel_events, note
 from .config import Config
 from .http import Reader
@@ -136,13 +136,17 @@ def run(cfg: Config, dry: bool = False, *, reader: Reader | None = None, ask: As
                         # held up in every eval. Search hits and learned-term-only matches come from anywhere,
                         # so they must be recent reporting in which the group is an actor.
                         gated = article.source == discovery.NAME or not article.aliases
-                        if gated and not result.about_group:
+                        stale = gated and stale_event(result.event, (now - timedelta(days=cfg.lookback_days)).date())
+                        if gated and (not result.about_group or stale):
                             note(article.source, article.url, "relevance-gate",
-                                 "main event: " + (result.event or "?") + " | group: " + (result.reason or "?"))
+                                 ("dated before the window: " if stale else "")
+                                 + "main event: " + (result.event or "?") + " | group: " + (result.reason or "?"))
                             continue
                         note(article.source, article.url, "kept", f"{len(result.summary)} verified sentences")
+                        # Indicators in an article where the group is one actor among several, or
+                        # background, belong to the others (run 47944104804: Kyber ransomware hashes).
                         store.save_article(db, key, cfg.group_name, article, sources[article.source],
-                                           result, indicators(cfg, article), catalog)
+                                           result, indicators(cfg, article) if result.main else [], catalog)
                         kept.append({"url": article.url, "title": article.title, "cluster": result.cluster,
                                      "summary": result.summary})
                     # Remember the group's own malware and campaign names, and cluster names its kept

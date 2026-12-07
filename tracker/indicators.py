@@ -156,4 +156,12 @@ def extract(body: str, article_url: str, references: set[str] = frozenset()) -> 
         elif kind == "cve":
             value = value.upper()
         found.setdefault((kind, value), Indicator(kind, value, raw, match.start()))
+    # An article that defangs its indicators writes the plain links it keeps as citations and
+    # bylines ("Read the full report at rapid7.com", "Originally published at ...").
+    if any(defanged(i.raw) for i in found.values()):
+        return [i for i in found.values() if i.kind not in {"url", "domain"} or defanged(i.raw)]
     return list(found.values())
+
+
+def defanged(raw: str) -> bool:
+    return bool(UNDEFANG.search(raw)) or "[:" in raw or raw.lower().startswith("hxxp")

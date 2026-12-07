@@ -427,3 +427,23 @@ def test_attack_terms_across_the_groups_own_entries():
     found = attack_terms(attack_bundle(), ["Volt Typhoon", "Other Group"])
     assert "SharedRAT" in found and found["SharedRAT"].endswith("used only by Other Group, Volt Typhoon")
     assert found["VersaMem"].endswith("used only by Volt Typhoon")
+
+
+def test_plain_links_in_an_article_that_defangs_its_indicators_are_citations():
+    text = ("The actor used login-portal[.]net for staging. Read the full report at research-vendor.com/blog/x "
+            "and https://other-news.org/story. Originally published at authorblog.dev.")
+    assert {i.value for i in extract(text, URL)} == {"login-portal[.]net"}
+    # Without any defanged indicator, plain values are still read.
+    assert {i.value for i in extract("Staging ran on login-portal.net.", URL)} == {"login-portal[.]net"}
+
+
+@pytest.mark.parametrize("event,stale", [
+    ("On March 30, 2026, axios, the JavaScript HTTP client, was compromised.", True),
+    ("On Oct. 29, 2026, attackers drained about $6.3 billion from Binance.", False),  # 9 days before the window
+    ("Hacking incidents fell in 2025, while public alarm has faded.", False),  # a year alone is not a date
+    ("The FBI warned on December 5, 2026 that hackers use ARTEX.", False),
+    ("Lumen published the report on 2026-05-02.", True), ("Published 12 June 2026.", True)])
+def test_a_main_event_dated_well_before_the_window_is_not_recent(event, stale):
+    from datetime import date
+    from tracker.analysis import stale_event
+    assert stale_event(event, date(2026, 11, 7)) is stale
