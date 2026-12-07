@@ -77,9 +77,9 @@ def search_settings(update: dict | None = None) -> dict:
 
 def overview() -> dict:
     prs = json.loads(gh("pr", "list", "-R", REPO, "--state", "all", "--limit", "100",
-                        "--json", "number,title,headRefName,url"))
+                        "--json", "number,title,headRefName,state"))
     reports = [{"title": p["title"], "id": f"pr/{p['number']}", "kind": "Weekly"}
-               for p in prs if p["headRefName"].startswith("tracker/weekly-")]
+               for p in prs if p["state"] != "CLOSED" and p["headRefName"].startswith("tracker/weekly-")]
     artifacts = api("actions/artifacts?name=may-2023-report&per_page=100")["artifacts"]
     reports.extend({"title": "May 2023 · Volt Typhoon", "id": f"archive/{a['id']}",
                     "kind": "Historical", "created": a["created_at"]} for a in artifacts if not a["expired"])
