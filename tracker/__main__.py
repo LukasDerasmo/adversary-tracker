@@ -4,6 +4,7 @@ import sqlite3
 import sys
 from contextlib import closing
 from datetime import date
+from pathlib import Path
 
 import yaml
 from pydantic import ValidationError
@@ -21,6 +22,19 @@ def main() -> int:
     run_parser.add_argument("--dry-run", action="store_true")
     # One-off backfill, e.g. when a group starts being tracked; scheduled runs use config.yaml.
     run_parser.add_argument("--lookback-days", type=int, choices=range(1, 91), metavar="1-90")
+    # Evaluation runs: a scratch database and the group's terms from a gold file, so config.yaml
+    # (which the dashboard owns) is untouched.
+    run_parser.add_argument("--database", type=Path)
+    run_parser.add_argument("--drafts", type=Path)
+    run_parser.add_argument("--terms-from", type=Path, metavar="GOLD.yaml",
+                            help="use group and aliases from an eval gold file")
+    eval_parser = commands.add_parser("eval", help="score a run against a gold file")
+    eval_parser.add_argument("--gold", type=Path, required=True)
+    eval_parser.add_argument("--db", type=Path, required=True)
+    eval_parser.add_argument("--negatives", type=Path, default=Path("eval/gold/negatives.yaml"))
+    eval_parser.add_argument("--draft", type=Path)
+    eval_parser.add_argument("--funnel", type=Path)
+    eval_parser.add_argument("--out", type=Path, default=Path("eval/results"))
     commands.add_parser("report").add_argument("--date", type=date.fromisoformat, required=True)
     commands.add_parser("stats")
     args = parser.parse_args()
@@ -28,10 +42,25 @@ def main() -> int:
     for library in ("httpx", "httpx2", "httpcore", "httpcore2", "google_genai", "google.genai", "urllib3"):
         logging.getLogger(library).setLevel(logging.CRITICAL)
     try:
+        if args.command == "eval":
+            from .evaluate import evaluate, load_gold, load_negatives, write_scorecard
+            gold = load_gold(args.gold)
+            text, result = evaluate(gold, args.db, load_negatives(args.negatives), args.draft, funnel=args.funnel)
+            print(text)
+            path = write_scorecard(text, args.out, gold.group, date.today().isoformat())
+            logging.info("Scorecard written: %s", path)
+            return 0
         cfg = read_config()
         if args.command == "run":
             if args.lookback_days:
                 cfg.lookback_days = args.lookback_days
+            if args.database:
+                cfg.database = args.database
+            if args.drafts:
+                cfg.draft_directory = args.drafts
+            if args.terms_from:
+                terms = yaml.safe_load(args.terms_from.read_text(encoding="utf-8"))
+                cfg.group_name, cfg.aliases = terms["group"], list(terms.get("aliases") or [])
             run(cfg, dry=args.dry_run)
             return 0
         if not cfg.database.is_file():

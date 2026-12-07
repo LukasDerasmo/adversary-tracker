@@ -7,7 +7,7 @@ from pathlib import Path
 
 from . import cves, discovery, store
 from .analysis import Ask, analyze, gemini, load_catalog, rollup
-from .collect import Seen, collect
+from .collect import Seen, collect, funnel_events, note
 from .config import Config
 from .http import Reader
 from .indicators import extract
@@ -19,6 +19,14 @@ log = logging.getLogger(__name__)
 def indicators(cfg: Config, article):
     return cves.verified(extract(article.body, article.url), cfg.attack_cache.with_name("cves.json"),
                          cfg.user_agent)
+
+
+def write_funnel(cfg: Config, day: str) -> Path:
+    """One JSON line per candidate URL and stage, next to the database (not committed)."""
+    path = cfg.database.with_name(f"funnel-{day}.jsonl")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(e) + "\n" for e in funnel_events), encoding="utf-8")
+    return path
 
 
 def run(cfg: Config, dry: bool = False, *, reader: Reader | None = None, ask: Ask | None = None,
@@ -76,7 +84,9 @@ def run(cfg: Config, dry: bool = False, *, reader: Reader | None = None, ask: As
                         result = analyze(article, cfg, counted, catalog, issue)
                         if not result:
                             problems.append(f"Skipped an article after two invalid model responses: {article.url}")
+                            note(article.source, article.url, "analysis-failed", "two invalid model responses")
                             continue
+                        note(article.source, article.url, "kept", f"{len(result.summary)} verified sentences")
                         store.save_article(db, key, cfg.group_name, article, sources[article.source],
                                            result, indicators(cfg, article), catalog)
                         summaries[article.url] = result.summary
@@ -97,6 +107,7 @@ def run(cfg: Config, dry: bool = False, *, reader: Reader | None = None, ask: As
                         len(summaries), json.dumps([asdict(c) for c in coverage]), json.dumps(problems),
                         json.dumps([c.model_dump() for c in claims]), calls, len(bad_calls), key))
             content = render(db, cfg.group_name, day)
+            write_funnel(cfg, day)
         # The database is durable before the file is written. 'report' can recover the draft.
         path = write_report(cfg, day, content)
         log.info("Draft written: %s", path)

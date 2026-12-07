@@ -1,0 +1,129 @@
+# Gold list: real Lazarus-cluster reporting published 2026-11-07 .. 2026-12-07 (30-day eval window).
+# Built 2026-12-07 from web search; every date below was read from the page's own
+# article:published_time / datePublished unless marked otherwise.
+# An article counts for a story if its URL is the primary or a listed secondary, or if its text
+# contains ALL terms of ANY match_any list (case-insensitive).
+group: Lazarus Group
+aliases: ["TraderTraitor", "Jade Sleet", "Onyx Sleet", "Andariel", "BlueNoroff", "Sapphire Sleet", "Selective Pisces", "Diamond Sleet", "APT38", "Lazarus", "Hidden Cobra", "Labyrinth Chollima", "Nickel Academy", "TEMP.Hermit", "G0032", "Guardians of Peace", "Whois Hacking Team", "Operation Dream Job", "Stardust Chollima", "TA444", "Copernicium", "G0082", "APT45", "Silent Chollima", "Stonefly", "Plutonium", "G0138", "UNC4899", "Slow Pisces"]
+window: {start: 2026-11-07, end: 2026-12-07}
+
+stories:
+  - id: unit42-flashhole-pqc
+    title: Unit 42 on post-quantum crypto in Lazarus (Selective Pisces) Operation FlashHole LPEClient delivery
+    status: confirmed
+    published: 2026-12-02
+    cluster: Selective Pisces
+    primary: {url: https://unit42.paloaltonetworks.com/cryptographic-threat-horizon/, publisher: Palo Alto Networks Unit 42, date: 2026-12-02}
+    secondary: []
+    match_any: [["Selective Pisces", "ML-KEM"], ["FlashHole", "ML-KEM"]]
+    facts:
+      - {fact: "Selective Pisces (aka Lazarus Group) wrapped LPEClient malware delivery in ML-KEM-1024 alongside GOST and Threefish during Operation FlashHole", source: https://unit42.paloaltonetworks.com/cryptographic-threat-horizon/}
+
+  - id: microsoft-artex-onyx-sleet
+    title: Microsoft on ARTEX agentic AI framework abuse; Onyx Sleet among actors integrating it
+    status: confirmed
+    published: 2026-11-25
+    cluster: Onyx Sleet
+    primary: {url: https://www.microsoft.com/en-us/security/blog/2026/11/25/what-defenders-need-to-know-artex-agentic-ai-framework-threat-actors-abuse/, publisher: Microsoft Threat Intelligence, date: 2026-11-25}
+    secondary: []
+    match_any: [["ARTEX", "Onyx Sleet"]]
+    facts:
+      - {fact: "Microsoft observed Onyx Sleet, Pearl Sleet, Storm-0940, Storm-3358 and others integrating the ARTEX penetration-testing framework into their tooling", source: https://www.microsoft.com/en-us/security/blog/2026/11/25/what-defenders-need-to-know-artex-agentic-ai-framework-threat-actors-abuse/}
+
+  - id: talos-uat-12643
+    title: Talos on UAT-12643, a suspected North Korea-aligned actor using Overlord RAT with Solana memo C2
+    status: confirmed
+    published: 2026-11-18
+    cluster: UAT-12643 (technique first used by Lazarus)
+    primary: {url: https://blog.talosintelligence.com/uat-12643-suspected-north-korea-aligned-actor-blends-blockchain-resilience-with-targeted-infostealing/, publisher: Cisco Talos, date: 2026-11-18}
+    secondary: []
+    match_any: [["UAT-12643", "Overlord"]]
+    facts:
+      - {fact: "Overlord RAT variant uses Solana blockchain memo transactions for C2 resilience, a technique first reported in March 2026 as used by the Lazarus APT group", source: https://blog.talosintelligence.com/uat-12643-suspected-north-korea-aligned-actor-blends-blockchain-resilience-with-targeted-infostealing/}
+      - {fact: "IOCs published include 41.216.188[.]11 and upload.gofile[.]io exfiltration", source: https://blog.talosintelligence.com/uat-12643-suspected-north-korea-aligned-actor-blends-blockchain-resilience-with-targeted-infostealing/}
+
+  - id: talos-blockchain-dead-drops
+    title: Talos on bulletproof dead drops on public blockchains (Solana memo C2 first seen with Lazarus)
+    status: confirmed
+    published: 2026-11-18
+    cluster: Lazarus (technique origin)
+    primary: {url: https://blog.talosintelligence.com/the-challenge-of-defending-against-bulletproof-dead-drops-on-public-blockchains/, publisher: Cisco Talos, date: 2026-11-18}
+    secondary: []
+    match_any: [["dead drop", "blockchain", "Lazarus"]]
+    facts:
+      - {fact: "Solana memo transactions hosting C2 configurations were first seen employed by the Lazarus APT group (reported March 2026)", source: https://blog.talosintelligence.com/the-challenge-of-defending-against-bulletproof-dead-drops-on-public-blockchains/}
+
+  - id: asec-october-2026-apt-trends
+    title: AhnLab ASEC monthly APT trends for October 2026 (Jade Sleet Terraform provider; Lazarus INISAFE CrossWeb EX)
+    status: confirmed
+    published: 2026-11-16
+    cluster: Jade Sleet; Lazarus
+    primary: {url: https://asec.ahnlab.com/en/96569/, publisher: AhnLab ASEC, date: 2026-11-16}
+    secondary: []
+    match_any: [["October 2026", "Jade Sleet", "FLATROOF"]]
+    facts:
+      - {fact: "Jade Sleet delivered FLATROOF and ROOFDECK through a malicious Terraform provider", source: https://asec.ahnlab.com/en/96569/}
+      - {fact: "Lazarus targeted South Korean organizations with multi-stage attacks exploiting INISAFE CrossWeb EX and GitHub-based C2", source: https://asec.ahnlab.com/en/96569/}
+      - {fact: "CVEs named: CVE-2022-21894, CVE-2026-20127", source: https://asec.ahnlab.com/en/96569/}
+
+  - id: doj-binance-seizure-tradertraitor
+    title: DOJ obtains authorization to seize/restrain >$1.2B stolen from Binance by North Korea's TraderTraitor
+    status: confirmed
+    published: 2026-11-12
+    cluster: TraderTraitor
+    primary: {url: https://www.justice.gov/opa/pr/justice-department-announces-actions-disrupt-north-koreas-massive-theft-cryptocurrency, publisher: US Department of Justice, date: 2026-11-12}
+    secondary:
+      - {url: https://www.theregister.com/cyber-crime/2026/11/12/doj-takes-aim-at-12b-in-binance-loot-as-fbi-disrupts-north-korean-scam/5309523, publisher: The Register, date: 2026-11-12}
+      - {url: https://cyberscoop.com/us-seizes-north-korea-hacking-infrastructure-binance/, publisher: CyberScoop, date: 2026-11-13}
+      - {url: https://securityaffairs.com/203012/cyber-crime/north-korea-crypto-theft-operations-doj-seizes-1-2-billion-and-disrupts-hacker-infrastructure.html, publisher: Security Affairs, date: 2026-11-13}
+      - {url: https://therecord.media/stolen-binance-crypto-recovered-doj-facestealer-disrupted, publisher: The Record, date: 2026-11-13}
+      - {url: https://www.cybersecuritydive.com/news/north-korea-cyberattacks-cryptocurrency-seizure-seizure-facestealer-binance/874622/, publisher: Cybersecurity Dive, date: 2026-11-13}
+      - {url: https://www.koreajoongangdaily.com/business/us-moves-to-seize-12-billion-linked-to-north-korean-binance-hack/12972799, publisher: Korea JoongAng Daily, date: 2026-11-14}
+    match_any: [["Binance", "1.2 billion"], ["Binance", "$1.2B"], ["Binance", "TraderTraitor", "seiz"]]
+    facts:
+      - {fact: "Court authorization to seize or restrain more than $1.2 billion stolen from Binance; more than $2.7 billion frozen with private VASPs (secondary)", source: https://cyberscoop.com/us-seizes-north-korea-hacking-infrastructure-binance/}
+      - {fact: "FBI attributes the ~$6 billion Binance theft to North Korea's TraderTraitor", source: https://www.justice.gov/opa/pr/justice-department-announces-actions-disrupt-north-koreas-massive-theft-cryptocurrency}
+
+  - id: fbi-facestealer-sapphire-sleet
+    title: FBI/DOJ disrupt FaceStealer, a North Korean fake-video-call crypto theft scheme (> $400M), tied to Sapphire Sleet/BlueNoroff
+    status: confirmed
+    published: 2026-11-12
+    cluster: Sapphire Sleet / BlueNoroff / APT38 / Stardust Chollima
+    primary: {url: https://www.fbi.gov/investigate/cyber/facestealer-cryptocurrency-theft-scheme, publisher: FBI, date: 2026-11-12}
+    secondary:
+      - {url: https://www.theregister.com/cyber-crime/2026/11/12/doj-takes-aim-at-12b-in-binance-loot-as-fbi-disrupts-north-korean-scam/5309523, publisher: The Register, date: 2026-11-12}
+      - {url: https://securityaffairs.com/203012/cyber-crime/north-korea-crypto-theft-operations-doj-seizes-1-2-billion-and-disrupts-hacker-infrastructure.html, publisher: Security Affairs, date: 2026-11-13}
+      - {url: https://therecord.media/stolen-binance-crypto-recovered-doj-facestealer-disrupted, publisher: The Record, date: 2026-11-13}
+      - {url: https://www.cybersecuritydive.com/news/north-korea-cyberattacks-cryptocurrency-seizure-seizure-facestealer-binance/874622/, publisher: Cybersecurity Dive, date: 2026-11-13}
+      - {url: https://hackread.com/fbi-disrupts-north-korean-facestealer-crypto-theft/, publisher: Hackread, date: unconfirmed}
+    match_any: [["FaceStealer"]]
+    facts:
+      - {fact: "Scheme stole more than $400 million over about 18 months; FBI seized cloud infrastructure and over 900 webcam recordings of crypto/Web3 workers", source: https://www.theregister.com/cyber-crime/2026/11/12/doj-takes-aim-at-12b-in-binance-loot-as-fbi-disrupts-north-korean-scam/5309523}
+      - {fact: "FBI ties the activity to the group tracked as Sapphire Sleet, UNC1069, Stardust Chollima, APT38 and BlueNoroff", source: https://www.fbi.gov/investigate/cyber/facestealer-cryptocurrency-theft-scheme}
+
+  - id: cyfirma-php2shell-korea
+    title: CYFIRMA report that a suspected Lazarus-linked actor targeted 30 South Korean servers via PHP2Shell (attribution contested)
+    status: confirmed
+    published: 2026-11-15
+    cluster: suspected Lazarus ecosystem (moderate-to-high confidence per CYFIRMA)
+    primary: {url: https://www.koreajoongangdaily.com/korea/north-korean-hackers-target-30-south-korean-servers-and-domains-in-cyberoperation/12973146, publisher: Korea JoongAng Daily, date: 2026-11-15}
+    secondary:
+      - {url: https://www.kmib.co.kr/en/article/20261115500159, publisher: Kukmin Daily, date: 2026-11-15 (from URL)}
+      - {url: https://en.sedaily.com/business/2026/11/15/north-korea-linked-lazarus-group-targets-30-servers-in-korea, publisher: Seoul Economic Daily, date: 2026-11-15 (from URL)}
+    match_any: [["PHP2Shell", "Lazarus"], ["PHP", "30", "servers", "Lazarus", "CYFIRMA"]]
+    facts:
+      - {fact: "216 vulnerable PHP hosts across 10 countries listed, 30 servers/domains in South Korea; no confirmed breaches", source: https://www.koreajoongangdaily.com/korea/north-korean-hackers-target-30-south-korean-servers-and-domains-in-cyberoperation/12973146}
+      - {fact: "CVE-2026-109618 and CVE-2026-109619 (PHP core RCE on Windows, 'PHP2Shell')", source: https://www.kmib.co.kr/en/article/20261115500159}
+    note: CYFIRMA's own report (late October) is outside the window; Korean coverage on 2026-11-15 is in it.
+
+# Hand labels for kept articles that are not gold stories (filled in after reading each one).
+labels: []
+
+unconfirmed: []
+
+excluded:
+  - {id: upbit-30m-theft, title: "Upbit ~$30M Solana hot-wallet theft attributed to Lazarus", url: https://therecord.media/officials-accuse-north-korea-hackers-of-attack-on-crypto-exchange, date: 2025-12-01, reason: "Published 2025-12-01, a year before the window"}
+  - {id: lazarus-gunra-ransomware-tooling, title: "Lazarus sharing tools with Gunra ransomware (AhnLab Operation Double Barrel)", url: https://therecord.media/north-korea-hackers-ransomware, date: 2026-07-30, reason: "Published 2026-07-30, outside the window"}
+  - {id: kaspersky-flashhole-original, title: "Kaspersky: Lazarus Operation FlashHole uses post-quantum encryption", url: https://www.kaspersky.com/about/press-releases/kaspersky-identifies-new-lazarus-apt-campaign-utilizing-ai-and-post-quantum-encryption, date: 2026-10-21, reason: "Original release 2026-10-21, outside the window (Unit 42's 2026-12-02 piece is in it)"}
+  - {id: fbi-binance-attribution, title: "FBI attributes Binance theft to TraderTraitor", url: https://cyberscoop.com/us-seizes-north-korea-hacking-infrastructure-binance/, date: 2026-10-31, reason: "Attribution alert 2026-10-31, before the window; the 2026-11-12 seizure is gold"}
+  - {id: thn-inisafe-flashhole, title: "THN: Lazarus abuses South Korean security software (INISAFE CrossWeb EX)", url: https://thehackernews.com/2026/10/lazarus-abuses-south-korean-security.html, date: 2026-10-27, reason: "October 2026, outside the window"}

@@ -17,6 +17,8 @@ NAME = "Brave Search"
 # (Wikipedia, wikis, actor profiles) that every alias matches.
 ENDPOINT = "https://api.search.brave.com/res/v1/news/search"
 log = logging.getLogger(__name__)
+# Requests the most recent discover() call sent, retries included (reported per run).
+last_requests = 0
 
 
 def freshness(start: datetime, now: datetime) -> str:
@@ -84,6 +86,8 @@ def published(value: object) -> datetime | None:
 def discover(cfg: Config, now: datetime | None = None) -> tuple[dict[str, datetime | None], list[str]]:
     """Returns {article URL: publication time from Brave, if given} and request errors."""
     key = os.environ.get("BRAVE_SEARCH_API_KEY", "").strip()
+    global last_requests
+    last_requests = 0
     if not key or not cfg.brave_max_searches:
         log.info("Brave Search skipped (%s)", "missing key" if not key else "disabled")
         return {}, []
@@ -99,6 +103,7 @@ def discover(cfg: Config, now: datetime | None = None) -> tuple[dict[str, dateti
             if not remaining:
                 return results, errors
             remaining -= 1
+            last_requests += 1
             try:
                 resp = requests.get(ENDPOINT, headers={"Accept": "application/json", "X-Subscription-Token": key},
                                     params={"q": term, "count": cfg.brave_results_per_search,

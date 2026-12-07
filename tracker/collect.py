@@ -101,6 +101,7 @@ class Coverage:
     deferred: int = 0
     feed_copies: int = 0
     undated: int = 0
+    requests: int = 0
     weak: int = 0
     errors: list[str] = field(default_factory=list)
 
@@ -249,6 +250,14 @@ def read_article(source: Source, item: Entry, reader: Reader, names: list[str]) 
                    match_aliases(title + "\n" + body, names), url_key(item.url))
 
 
+# Per-URL funnel for the current collect() call: where each candidate stopped and why.
+funnel_events: list[dict] = []
+
+
+def note(source: str, url: str, stage: str, reason: str = "") -> None:
+    funnel_events.append({"source": source, "url": url, "stage": stage, "reason": reason[:300]})
+
+
 def strong_match(found: list[str], group: str) -> bool:
     """Search results come from anywhere, so an ambiguous alias alone is not enough: "Lazarus"
     names a Bible figure, a TV series and a game. Keep the hit if it names the group, a
@@ -266,6 +275,7 @@ def collect(cfg: Config, reader: Reader, seen: Seen, now: datetime) -> tuple[lis
     kept: list[Article] = []
     coverage: list[Coverage] = []
     visited: set[str] = set()
+    funnel_events.clear()
     for configured in [*cfg.sources, None]:
         row = Coverage(configured.name if configured else discovery.NAME)
         coverage.append(row)
@@ -274,15 +284,18 @@ def collect(cfg: Config, reader: Reader, seen: Seen, now: datetime) -> tuple[lis
                 items = entries(configured, reader)
             else:
                 hits, errors = discovery.discover(cfg, now)
+                row.requests = discovery.last_requests
                 row.errors.extend(errors)
                 # Search titles are not publisher evidence; Brave's publication date is a first filter.
                 items = [Entry(url, published=stamp) for url, stamp in hits.items()]
             row.listed = len(items)
             for item in items:
+                note(row.source, item.url, "discovered")
                 try:
                     source = configured
                     if source is None:
                         if discovery.blocked(urlsplit(item.url).hostname or ""):
+                            note(row.source, item.url, "blocked-host", "encyclopedia/social/game host")
                             continue
                         host = discovery.public_host(item.url)
                         source = Source(name=discovery.NAME, url=f"https://{host}", kind="article")
@@ -291,9 +304,11 @@ def collect(cfg: Config, reader: Reader, seen: Seen, now: datetime) -> tuple[lis
                     key = url_key(item.url)
                     if key in seen.urls or key in visited:
                         row.duplicates += 1
+                        note(row.source, item.url, "duplicate", "URL already seen")
                         continue
                     if item.published and not start <= item.published <= now:
                         row.old += 1
+                        note(row.source, item.url, "outside-window", f"listed date {item.published.date()}")
                         continue
                     names = [cfg.group_name, *cfg.aliases]
                     try:
@@ -308,36 +323,46 @@ def collect(cfg: Config, reader: Reader, seen: Seen, now: datetime) -> tuple[lis
                                           match_aliases(item.title + "\n" + item.feed_text, names),
                                           key, "publisher feed")
                     visited.add(key)
+                    note(row.source, item.url, "fetched", article.text_origin)
                     if article.published and not start <= datetime.fromisoformat(article.published) <= now:
                         row.old += 1
+                        note(row.source, item.url, "outside-window", f"page date {article.published[:10]}")
                         continue
                     if configured is None and not article.published:
                         # Undated pages from search are reference pages (wikis, profiles), not news.
                         row.undated += 1
+                        note(row.source, item.url, "undated", "search hit without a publication date")
                         continue
                     row.collected += 1
                     if not article.aliases:
+                        note(row.source, item.url, "no-alias-match", article.title[:120])
                         continue
                     if configured is None and not threat_context(article.title + "\n" + article.body):
                         row.weak += 1
                         log.info("%s | not threat reporting | %s", row.source, key)
+                        note(row.source, item.url, "not-threat-reporting", ", ".join(article.aliases))
                         continue
                     if configured is None and not strong_match(article.aliases, cfg.group_name):
                         row.weak += 1
                         log.info("%s | only %s named, skipped | %s", row.source, ", ".join(article.aliases), key)
+                        note(row.source, item.url, "ambiguous-alias-only", ", ".join(article.aliases))
                         continue
                     if seen.duplicate(article):
                         row.duplicates += 1
+                        note(row.source, item.url, "duplicate", "same title or text already seen")
                         continue
                     seen.add(article)
                     row.matched += 1
                     if len(kept) >= cfg.max_articles_per_run:
                         row.deferred += 1
+                        note(row.source, item.url, "over-limit", f"max_articles_per_run={cfg.max_articles_per_run}")
                         continue
+                    note(row.source, item.url, "matched", ", ".join(article.aliases))
                     kept.append(article)
                     log.info("MATCH %s | %s | %s", source.name, ", ".join(article.aliases), article.url)
                 except (FetchError, ValueError, OSError, SelectorSyntaxError) as exc:
                     row.errors.append(f"{item.url} — {exc}")
+                    note(row.source, item.url, "fetch-error", str(exc))
         except (FetchError, ValueError, TypeError, SelectorSyntaxError) as exc:
             row.errors.append(str(exc))
         extra = f" undated={row.undated} single-alias={row.weak}" if configured is None else ""
