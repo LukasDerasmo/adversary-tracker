@@ -35,6 +35,14 @@ def main() -> int:
     eval_parser.add_argument("--draft", type=Path)
     eval_parser.add_argument("--funnel", type=Path)
     eval_parser.add_argument("--out", type=Path, default=Path("eval/results"))
+    versus = commands.add_parser("versus-search", help="score a plain grounded LLM search against the same gold file")
+    versus.add_argument("--gold", type=Path, required=True)
+    versus.add_argument("--db", type=Path, required=True, help="the tool's database for the same window")
+    versus.add_argument("--draft", type=Path)
+    versus.add_argument("--negatives", type=Path, default=Path("eval/gold/negatives.yaml"))
+    versus.add_argument("--days", type=int, default=30)
+    versus.add_argument("--samples", type=int, default=3)
+    versus.add_argument("--out", type=Path, default=Path("eval/results"))
     commands.add_parser("report").add_argument("--date", type=date.fromisoformat, required=True)
     commands.add_parser("stats")
     args = parser.parse_args()
@@ -49,6 +57,15 @@ def main() -> int:
             print(text)
             path = write_scorecard(text, args.out, gold.group, date.today().isoformat())
             logging.info("Scorecard written: %s", path)
+            return 0
+        if args.command == "versus-search":
+            from . import searchbase
+            from .evaluate import evaluate, load_gold, load_negatives
+            gold, negatives = load_gold(args.gold), load_negatives(args.negatives)
+            _, tool = evaluate(gold, args.db, negatives, args.draft)
+            cfg = read_config()
+            print(searchbase.run(gold, tool, cfg.model, date.today(), args.days, negatives, cfg.user_agent,
+                                 args.out, args.samples))
             return 0
         cfg = read_config()
         if args.command == "run":

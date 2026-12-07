@@ -67,6 +67,17 @@ jobs:
             ${draft:+--draft "${draft[0]}"} ${funnel:+--funnel "${funnel[0]}"} | tee "$OUT/scorecard.md"
           cat "$OUT/scorecard.md" >> "$GITHUB_STEP_SUMMARY"
           cp pytest.txt "$OUT/"
+      - name: Plain LLM search, same question and gold file
+        if: always()
+        env:
+          GEMINI_API_KEY: ${{ secrets.SHUSH }}
+          GOLD: ${{ inputs.gold }}
+          LOOKBACK: ${{ inputs.lookback_days }}
+        run: |
+          shopt -s nullglob
+          draft=("$OUT"/drafts/*.md)
+          python -m tracker versus-search --gold "$GOLD" --db "$OUT/tracker.db" --days "$LOOKBACK"             --out "$OUT/versus" ${draft:+--draft "${draft[0]}"} | tee "$OUT/versus.md"
+          cat "$OUT/versus.md" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
