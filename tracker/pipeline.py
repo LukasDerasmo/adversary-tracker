@@ -5,7 +5,7 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-from . import store
+from . import discovery, store
 from .analysis import Ask, analyze, gemini, load_catalog, rollup
 from .collect import Seen, collect
 from .config import Config
@@ -42,6 +42,7 @@ def run(cfg: Config, dry: bool = False, *, reader: Reader | None = None, ask: As
             for source in cfg.sources:
                 db.execute("INSERT INTO sources(name,url) VALUES (?,?) ON CONFLICT(url) DO UPDATE SET name=excluded.name",
                            (source.name, source.url))
+            db.execute("INSERT OR IGNORE INTO sources(name,url) VALUES (?,?)", (discovery.NAME, discovery.ENDPOINT))
             sources = {s["name"]: s["id"] for s in db.execute("SELECT id,name FROM sources ORDER BY id")}
             articles, coverage = collect(cfg, reader, store.seen_articles(db, cfg.group_name), now)
             summaries: dict[str, list[str]] = {}
@@ -81,7 +82,7 @@ def run(cfg: Config, dry: bool = False, *, reader: Reader | None = None, ask: As
                 except RuntimeError as exc:
                     problems.append(str(exc))
                     failed = True
-            if not any(c.listed or not c.errors for c in coverage):
+            if not any(c.listed or (c.source != discovery.NAME and not c.errors) for c in coverage):
                 problems.append("Every configured publisher was unavailable.")
                 failed = True
             db.execute("""UPDATE runs SET ended=?,status=?,collected=?,kept=?,coverage=?,errors=?,

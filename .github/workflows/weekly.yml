@@ -98,6 +98,7 @@ jobs:
       - name: Collect reporting and prepare the draft
         if: steps.history.outputs.done != 'true'
         env:
+          BRAVE_SEARCH_API_KEY: ${{ secrets.BRAVE_SEARCH_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.SHUSH }}
           LOOKBACK: ${{ inputs.lookback_days }}
         run: python -m tracker run ${LOOKBACK:+--lookback-days "$LOOKBACK"}

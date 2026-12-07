@@ -44,10 +44,12 @@ python -m pytest -q
 
 The dry run contacts publishers, shows what each returned and lists new matches with their aliases and candidate indicators. It opens an existing database read-only. Tests use local fixtures and block network access.
 
+To include Brave discovery in a local dry run, set `BRAVE_SEARCH_API_KEY` in the same terminal before running Tracker. In PowerShell 7+, use `$env:BRAVE_SEARCH_API_KEY = Read-Host -MaskInput 'Brave Search key'`. The `Brave Search` line in the collection log shows candidate and match counts. Dry runs use no Gemini tokens, and Brave requests count toward your Brave quota.
+
 | Command | Result |
 | --- | --- |
 | `python -m tracker run` | Collect articles, analyze new matches and save a draft. |
-| `python -m tracker run --dry-run` | Preview collection with no API charges or database changes. |
+| `python -m tracker run --dry-run` | Preview collection without calling Gemini or changing the database. |
 | `python -m tracker report --date 2026-12-07` | Rebuild that UTC date's generated draft from SQLite. This replaces the local draft file. Save analyst edits first. |
 | `python -m tracker stats` | Read daily counts, model errors and the percentage of model calls that returned a rejected item. |
 
@@ -76,3 +78,7 @@ Each saved IOC has its original spelling, character offset in the extracted text
 Open the run under **Actions → Weekly draft** and expand the collection step. An HTTP 429 means a publisher or Gemini limited requests. With Gemini, check the free quota and retry after it resets. A missing-key message means at least one article matched and the workflow could not read the repository secret. Individual publisher failures still allow a draft. If every publisher is unreachable, the workflow fails visibly.
 
 On a fork, enable Actions and allow **GitHub Actions to create and approve pull requests** under **Settings → Actions → General → Workflow permissions**. The workflow requests write access to repository contents and pull requests for its draft job. Its schedule runs from the default branch.
+
+## Brave Search discovery
+
+Add `BRAVE_SEARCH_API_KEY` as a repository Actions secret to discover article URLs alongside the configured feeds. Tracker searches the group and aliases in order, with a hard cap of 10 requests per run including retries. Only the fetched publisher page can supply evidence. Missing keys skip search and leave feed collection running. Brave lists $5 per 1,000 requests and $5 monthly credit. [Brave pricing](https://brave.com/search/api/)
