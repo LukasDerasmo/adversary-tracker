@@ -151,6 +151,7 @@ labels:
   - {url: "https://tyriantrade.com/social/home/post/eacea1c3-e49c-4873-a38c-372cd666e04c", relevant: false, note: "repost of the FSRA review story"}
   - {url: "https://www.latintimes.com/binance-lifts-withdrawal-suspension-after-record-hack-601958", relevant: false, note: "Binance reopens withdrawals"}
   - {url: "https://finance.biggo.com/news/b081bcab-7c5b-4438-bd45-823430a844e0", relevant: false, note: "Binance CEO apology"}
+  - {url: "https://us.headtopics.com/news/what-the-binance-hack-means-for-crypto-capital-90536735", relevant: false, note: "aggregator restating The Block's newsletter on crypto VC funding after the hack (run 47944104804)"}
   # Passing mentions, explainers, profiles, product pages:
   - {url: "https://dev.to/bhavik168/npm-supply-chain-attacks-2025-2026-the-list-and-what-to-do-3a8k", relevant: false, note: "two-year list of npm incidents; one line on UNC1069"}
   - {url: "https://buttondown.com/devirt/archive/what-is-themida", relevant: false, note: "packer explainer; lists Operation Dream Job among users"}
