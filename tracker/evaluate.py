@@ -176,7 +176,8 @@ def evaluate(gold: Gold, db_path: Path, negatives: list[re.Pattern], draft: Path
     covered = {sid for c in cited for sid in url_story.get(c.get("url"), [])}
     draft_text = draft.read_text(encoding="utf-8") if draft and draft.is_file() else ""
     whats_new = draft_text.split("## What's New", 1)[1].split("\n## ", 1)[0] if "## What's New" in draft_text else ""
-    grouped = bool(re.search(r"^### ", whats_new, re.M))
+    # Headings alone don't show grouping: when the grouping step fails, every article still gets one.
+    grouped = bool(re.search(r"^### ", whats_new, re.M)) and not any("story grouping" in p for p in problems)
 
     # Cost and time.
     runtime = (max(ends) - min(starts)).total_seconds() / 60 if ends else float("nan")

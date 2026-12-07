@@ -60,6 +60,19 @@ def test_unlabeled_and_negative_articles_fail_precision(cfg, reader, tmp_path, m
     assert not result["precision"] and "negatives kept: 1" in text
 
 
+def test_a_failed_grouping_step_fails_whats_new(cfg, reader, tmp_path, monkeypatch):
+    # Run 47944104804: grouping hit HTTP 400, each article got its own heading, and the old check passed.
+    from tracker.analysis import Stories
+    monkeypatch.setattr(cves, "lookup", lambda cve, ua: True)
+    def ask(system, payload, schema=None):
+        if schema is Stories:
+            raise RuntimeError("Gemini API returned HTTP 400.")
+        return fake_ask(system, payload, schema)
+    draft = run(cfg, ask=ask, reader=reader, now=DATE)
+    text, result = evaluate(load_gold(gold_file(tmp_path)), cfg.database, [], draft)
+    assert "grouped by story: no" in text and not result["whats_new"]
+
+
 def test_labels_count_as_relevant(cfg, reader, tmp_path, monkeypatch):
     monkeypatch.setattr(cves, "lookup", lambda cve, ua: True)
     run(cfg, ask=fake_ask, reader=reader, now=DATE)
