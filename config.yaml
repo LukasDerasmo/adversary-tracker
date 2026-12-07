@@ -1,5 +1,5 @@
-group_name: "Lazarus Group"
-aliases: ["Lazarus", "Hidden Cobra", "Diamond Sleet","Labyrinth Chollima", "Nickel Academy", "TEMP.Hermit", "Selective Pisces", "G0032", "Guardians of Peace", "Whois Hacking Team", "Operation Dream Job", "BlueNoroff", "APT38", "Sapphire Sleet", "Stardust Chollima", "TA444", "Copernicium", "G0082", "Andariel", "APT45", "Onyx Sleet", "Silent Chollima", "Stonefly", "Plutonium", "G0138", "TraderTraitor", "Jade Sleet", "UNC4899", "Slow Pisces"]
+group_name: "Bronze Sandcastle"
+aliases: ["Bronze Sandcastle", "Operation ShadowCloud", "GitDoor", "GraphDoor"]
 model: gemini-3.5-flash-lite
 max_articles_per_run: 25
 max_chars_per_article: 20000
