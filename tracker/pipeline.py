@@ -37,8 +37,8 @@ def run(cfg: Config, dry: bool = False, *, reader: Reader | None = None, ask: As
         with closing(store.connect(cfg.database)) as db, db:
             # Serialize runs so two collectors cannot both pay to analyze the same article.
             db.execute("BEGIN IMMEDIATE")
-            key = db.execute("INSERT INTO runs(grp,day,started) VALUES (?,?,?)",
-                             (cfg.group_name, day, now.isoformat())).lastrowid
+            key = db.execute("INSERT INTO runs(grp,day,started,lookback_days) VALUES (?,?,?,?)",
+                             (cfg.group_name, day, now.isoformat(), cfg.lookback_days)).lastrowid
             for source in cfg.sources:
                 db.execute("INSERT INTO sources(name,url) VALUES (?,?) ON CONFLICT(url) DO UPDATE SET name=excluded.name",
                            (source.name, source.url))

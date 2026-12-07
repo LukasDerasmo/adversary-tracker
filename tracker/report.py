@@ -51,13 +51,16 @@ def render(db: sqlite3.Connection, group: str, day: str) -> str:
     gaps = sorted({row["source"] for row in coverage if row["errors"]})
     problems = [error for r in runs for error in json.loads(r["errors"])]
     claims = [c for r in runs for c in json.loads(r["claims"])]
+    # Say which window was searched, so a 7-day draft isn't compared with a 30-day backfill.
+    days = max((r["lookback_days"] or 0 for r in runs if "lookback_days" in r.keys()), default=0)
+    period = f"the {days} days before {day}" if days else f"the window ending {day}"
     front = {"title": f"{group} weekly assessment — {day}", "date": day,
-             "summary": f"Weekly reporting on {group}. New articles retained: {len(articles)}.",
+             "summary": f"Reporting on {group} published in {period}. New articles retained: {len(articles)}.",
              "tags": ["threat-intelligence", slug(group)], "draft": True}
     lines = ["---", yaml.safe_dump(front, sort_keys=False, allow_unicode=True).strip(), "---", "",
              "## Bottom Line Up Front", "", "[ANALYST WRITES]", "", "## Key Judgments", "",
              "[ANALYST WRITES]", "", "Confidence scale — low / moderate / high.", "",
-             "## What's New This Week", ""]
+             "## What's New This Week", "", f"Covers articles published in {period}.", ""]
     if claims:
         lines.extend(f'- “{display_sentence(c["sentence"], c["url"])}” {urls[c["url"]]}' for c in claims)
     elif articles:

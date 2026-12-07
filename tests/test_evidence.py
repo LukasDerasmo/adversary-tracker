@@ -222,3 +222,17 @@ def test_wordpress_related_post_grid_is_not_article_text(cfg):
     cfg.sources = [Source(name="Publisher", url=URL, kind="article")]
     articles, rows = collect(cfg, FakeReader({URL: page}), Seen(), DATE)
     assert not articles and rows[0].collected == 1
+
+
+def test_adjacent_card_values_do_not_merge(cfg):
+    # mallory.ai cards: "CVE-2021-21551" then "6 evidence" in sibling spans became CVE-2021-215516.
+    page = ('<main><h1>Actor profile</h1><p>Lazarus Group exploited several driver flaws this month.</p>'
+            '<a><span><span>CVE-2021-21551</span><span>6 evidence · Oct 14, 2026</span></span></a>'
+            '<a><span>CVE-2025-49113</span><span>11 evidence</span></a>'
+            '<p><span class="dropcap">T</span>he group, <a href="/g">Lazarus Group</a>, reused tooling.</p></main>').encode()
+    cfg.group_name, cfg.aliases = "Lazarus Group", []
+    cfg.sources = [Source(name="Publisher", url=URL, kind="article")]
+    (article,), _ = collect(cfg, FakeReader({URL: page}), Seen(), DATE)
+    cves = sorted(i.value for i in extract(article.body, URL) if i.kind == "cve")
+    assert cves == ["CVE-2021-21551", "CVE-2025-49113"]
+    assert "The group, Lazarus Group, reused tooling." in article.body
