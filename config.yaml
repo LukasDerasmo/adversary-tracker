@@ -1,6 +1,5 @@
-group_name: Volt Typhoon
-# Confirmed by MITRE G1017 and the joint advisory AA24-038A.
-aliases: [Volt Typhoon, Bronze Silhouette, Vanguard Panda, Insidious Taurus, Voltzite, DEV-0391, UNC3236]
+group_name: "Lazarus Group"
+aliases: ["Lazarus", "Labyrinth Chollima", "Diamond Sleet", "Nickel Academy", "Guardians of Peace", "G0032", "Hidden Cobra", "Operation Dream Job", "ZINC"]
 model: gemini-3.5-flash-lite
 max_articles_per_run: 25
 max_chars_per_article: 20000
