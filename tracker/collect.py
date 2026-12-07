@@ -100,6 +100,8 @@ class Coverage:
     matched: int = 0
     deferred: int = 0
     feed_copies: int = 0
+    undated: int = 0
+    weak: int = 0
     errors: list[str] = field(default_factory=list)
 
 
@@ -194,11 +196,17 @@ def block_text(node) -> str:
                              "figcaption, section, article, div, br"):
         block.insert_before("\n")
         block.insert_after("\n")
-    # Join with "" so inline links keep the page's own spacing ("Lazarus Group, tracked by"
-    # rather than "Lazarus Group , tracked by"); model quotes are checked against this text.
-    # But where two elements meet letter-to-digit with no space ("CVE-2021-21551" then a "6"
-    # badge or footnote), a space goes between them, or the indicator gets the digit glued on.
-    text = re.sub(r"(?<=\w)\x00(?=\w)", " ", node.get_text("\x00")).replace("\x00", "")
+    # Inline links keep the page's own spacing ("Lazarus Group, tracked by", not "Lazarus Group ,
+    # tracked by"); model quotes are checked against this text. But card layouts put separate values
+    # in adjacent elements with no space ("<span>CVE-2021-21551</span><span>6 evidence</span>"), so
+    # a letter or digit meeting another across elements is split, except after a one-letter drop cap.
+    text, previous = "", ""
+    for piece in map(str, node.strings):
+        if (text and piece and text[-1].isalnum() and piece[0].isalnum()
+                and len(previous.strip()) != 1):
+            text += " "
+        text += piece
+        previous = piece
     return "\n".join(" ".join(line.split()) for line in text.splitlines() if line.strip())
 
 
@@ -241,6 +249,18 @@ def read_article(source: Source, item: Entry, reader: Reader, names: list[str]) 
                    match_aliases(title + "\n" + body, names), url_key(item.url))
 
 
+def strong_match(found: list[str], group: str) -> bool:
+    """Search results come from anywhere, so an ambiguous alias alone is not enough: "Lazarus"
+    names a Bible figure, a TV series and a game. Keep the hit if it names the group, a
+    distinctive alias (TraderTraitor, Jade Sleet), or two different aliases."""
+    folded = [n.casefold() for n in found]
+    if group.casefold() in folded or any(discovery.searchable(n) for n in found):
+        return True
+    distinct = [n for n in folded if not any(n != o and re.search(r"(?<!\w)" + re.escape(n) + r"(?!\w)", o)
+                                             for o in folded)]
+    return len(distinct) >= 2
+
+
 def collect(cfg: Config, reader: Reader, seen: Seen, now: datetime) -> tuple[list[Article], list[Coverage]]:
     start = now - timedelta(days=cfg.lookback_days)
     kept: list[Article] = []
@@ -253,9 +273,10 @@ def collect(cfg: Config, reader: Reader, seen: Seen, now: datetime) -> tuple[lis
             if configured:
                 items = entries(configured, reader)
             else:
-                hits, errors = discovery.discover(cfg)
+                hits, errors = discovery.discover(cfg, now)
                 row.errors.extend(errors)
-                items = [Entry(url) for url in hits]  # Search titles are not publisher evidence.
+                # Search titles are not publisher evidence; Brave's publication date is a first filter.
+                items = [Entry(url, published=stamp) for url, stamp in hits.items()]
             row.listed = len(items)
             for item in items:
                 try:
@@ -291,15 +312,19 @@ def collect(cfg: Config, reader: Reader, seen: Seen, now: datetime) -> tuple[lis
                         row.old += 1
                         continue
                     if configured is None and not article.published:
-                        # Undated search hits are reference pages (encyclopedias, actor profiles,
-                        # "APT groups list") with nothing new to report this week.
-                        row.old += 1
+                        # Undated pages from search are reference pages (wikis, profiles), not news.
+                        row.undated += 1
                         continue
                     row.collected += 1
                     if not article.aliases:
                         continue
                     if configured is None and not threat_context(article.title + "\n" + article.body):
-                        log.info("%s | not threat reporting | %s", source.name, key)
+                        row.weak += 1
+                        log.info("%s | not threat reporting | %s", row.source, key)
+                        continue
+                    if configured is None and not strong_match(article.aliases, cfg.group_name):
+                        row.weak += 1
+                        log.info("%s | only %s named, skipped | %s", row.source, ", ".join(article.aliases), key)
                         continue
                     if seen.duplicate(article):
                         row.duplicates += 1
@@ -315,9 +340,10 @@ def collect(cfg: Config, reader: Reader, seen: Seen, now: datetime) -> tuple[lis
                     row.errors.append(f"{item.url} — {exc}")
         except (FetchError, ValueError, TypeError, SelectorSyntaxError) as exc:
             row.errors.append(str(exc))
-        log.info("%s | %s | listed=%d read=%d outside-window=%d duplicates=%d matched=%d over-limit=%d",
+        extra = f" undated={row.undated} single-alias={row.weak}" if configured is None else ""
+        log.info("%s | %s | listed=%d read=%d outside-window=%d duplicates=%d matched=%d over-limit=%d%s",
                  row.source, "partial/failed" if row.errors else "OK",
-                 row.listed, row.collected, row.old, row.duplicates, row.matched, row.deferred)
+                 row.listed, row.collected, row.old, row.duplicates, row.matched, row.deferred, extra)
         for error in row.errors:
             log.warning("%s | %s", row.source, error)
     return kept, coverage

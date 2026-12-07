@@ -1,9 +1,10 @@
-"""Discover candidate pages. Only fetched publisher text is evidence."""
+"""Discover candidate news articles. Only fetched publisher text is evidence."""
 import ipaddress
 import logging
 import os
 import re
 import socket
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
 
 import requests
@@ -12,16 +13,14 @@ from .config import Config
 from .http import allowed_url, suffixes
 
 NAME = "Brave Search"
-ENDPOINT = "https://api.search.brave.com/res/v1/web/search"
+# The news index returns dated articles; the web index returned undated reference pages
+# (Wikipedia, wikis, actor profiles) that every alias matches.
+ENDPOINT = "https://api.search.brave.com/res/v1/news/search"
 log = logging.getLogger(__name__)
 
 
-def freshness(days: int) -> str:
-    if days == 1:
-        return "pd"
-    if days <= 7:
-        return "pw"
-    return "pm" if days <= 31 else "py"
+def freshness(start: datetime, now: datetime) -> str:
+    return f"{start:%Y-%m-%d}to{now:%Y-%m-%d}"
 
 
 def public_host(url: str) -> str:
@@ -72,18 +71,30 @@ def queries(cfg: Config) -> list[str]:
     return [f'"{t}"' for t in terms.values()]
 
 
-def discover(cfg: Config) -> tuple[dict[str, str], list[str]]:
+def published(value: object) -> datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        stamp = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (stamp if stamp.tzinfo else stamp.replace(tzinfo=UTC)).astimezone(UTC)
+
+
+def discover(cfg: Config, now: datetime | None = None) -> tuple[dict[str, datetime | None], list[str]]:
+    """Returns {article URL: publication time from Brave, if given} and request errors."""
     key = os.environ.get("BRAVE_SEARCH_API_KEY", "").strip()
     if not key or not cfg.brave_max_searches:
         log.info("Brave Search skipped (%s)", "missing key" if not key else "disabled")
         return {}, []
-    terms = queries(cfg)
-    results: dict[str, str] = {}
+    now = now or datetime.now(UTC)
+    window = freshness(now - timedelta(days=cfg.lookback_days), now)
+    results: dict[str, datetime | None] = {}
     errors: list[str] = []
     cap = cfg.brave_max_searches
     # Count retries against the request budget as well.
     remaining = cap
-    for term in terms[:cap]:
+    for term in queries(cfg)[:cap]:
         for attempt in range(2):
             if not remaining:
                 return results, errors
@@ -91,7 +102,7 @@ def discover(cfg: Config) -> tuple[dict[str, str], list[str]]:
             try:
                 resp = requests.get(ENDPOINT, headers={"Accept": "application/json", "X-Subscription-Token": key},
                                     params={"q": term, "count": cfg.brave_results_per_search,
-                                            "freshness": freshness(cfg.lookback_days)},
+                                            "freshness": window, "spellcheck": "false"},
                                     timeout=15, allow_redirects=False)
                 status = resp.status_code
                 if status in {401, 403, 429}:
@@ -101,13 +112,13 @@ def discover(cfg: Config) -> tuple[dict[str, str], list[str]]:
                 if status != 200:
                     errors.append(f"HTTP {status}")
                     break
-                hits = resp.json().get("web", {}).get("results", [])
+                hits = resp.json().get("results", [])
                 if not isinstance(hits, list):
                     raise ValueError("invalid results")
                 for hit in hits[:cfg.brave_results_per_search]:
                     if (isinstance(hit, dict) and isinstance(hit.get("url"), str)
                             and not blocked(urlsplit(hit["url"]).hostname or "")):
-                        results.setdefault(hit["url"].split("#", 1)[0], str(hit.get("title") or ""))
+                        results.setdefault(hit["url"].split("#", 1)[0], published(hit.get("page_age")))
             except (requests.RequestException, ValueError, AttributeError):
                 errors.append("search request or response unavailable")
             break

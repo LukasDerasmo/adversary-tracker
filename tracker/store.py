@@ -25,6 +25,8 @@ CREATE TABLE techniques (article INTEGER REFERENCES articles, id TEXT, name TEXT
 CREATE TABLE summaries (article INTEGER PRIMARY KEY REFERENCES articles, analysis TEXT NOT NULL);
 CREATE TABLE model_errors (id INTEGER PRIMARY KEY, run INTEGER REFERENCES runs, kind TEXT NOT NULL,
     url TEXT NOT NULL, detail TEXT NOT NULL);
+""", """
+ALTER TABLE runs ADD COLUMN lookback_days INTEGER;
 """]
 
 
@@ -37,10 +39,11 @@ def connect(path: Path, readonly: bool = False) -> sqlite3.Connection:
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys=ON")
     version = db.execute("PRAGMA user_version").fetchone()[0]
-    if version > len(MIGRATIONS) or (readonly and version != len(MIGRATIONS)):
+    # Read-only callers (dry runs, report rebuilds) can't migrate; older layouts only lack new columns.
+    if version > len(MIGRATIONS) or (readonly and version < 1):
         db.close()
         raise RuntimeError("Database schema does not match this Tracker version.")
-    for i, sql in enumerate(MIGRATIONS[version:], version + 1):
+    for i, sql in enumerate([] if readonly else MIGRATIONS[version:], version + 1):
         db.executescript(f"BEGIN IMMEDIATE;\n{sql}\nPRAGMA user_version={i};\nCOMMIT;")
     return db
 

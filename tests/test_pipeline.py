@@ -27,6 +27,7 @@ def test_full_draft_and_persistent_dedupe(cfg, reader):
                                                    "Outlook", "IOC Appendix", "Sources", "AI Note"]
     assert text.count("[ANALYST WRITES]") == 4
     assert "Confidence scale — low / moderate / high." in text
+    assert f"Covers articles published in the {cfg.lookback_days} days before {DATE.date()}." in text
     claim = next(line for line in text.splitlines() if line.startswith("- “"))
     assert SENTENCES[0] in claim and URL in claim
     assert "T1082" in text and "T9999" not in text
