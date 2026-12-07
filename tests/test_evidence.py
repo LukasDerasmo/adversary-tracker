@@ -71,7 +71,12 @@ def test_schema_and_evidence_retry(cfg):
     result = analyze(article, cfg, lambda *_: next(values), technique_index(BUNDLE), lambda *x: issues.append(x))
     assert [t.id for t in result.techniques] == ["T1082"]
     assert [x[0] for x in issues] == ["schema_or_evidence", "invalid_technique"]
-    valid["summary"][0:1] = ["The group did something invented."]
+    invented = "The group did something invented."
+    valid["summary"][0:1] = [invented]
+    issues.clear()
+    result = analyze(article, cfg, lambda *_: json.dumps(valid), {}, lambda *x: issues.append(x))
+    assert result.summary == SENTENCES[1:] and ("unsupported_summary", URL, invented) in issues
+    valid["summary"][1:2] = ["Another invented sentence."]
     assert analyze(article, cfg, lambda *_: json.dumps(valid), {}, lambda *x: None) is None
 
 
@@ -111,14 +116,22 @@ def test_linked_group_name_keeps_page_spacing_for_any_actor(cfg):
     issues = []
     result = analyze(article, cfg, lambda *_: json.dumps(data), technique_index(BUNDLE), lambda *x: issues.append(x))
     assert result and [t.id for t in result.techniques] == ["T1082"] and not issues
-    # Typography is forgiven; dropped or changed words still are not.
-    data["summary"][0] = "North Korea's fictional unit (aka Lazarus Group) used a loader."
-    assert analyze(article, cfg, lambda *_: json.dumps(data), {}, lambda *x: None) is None
+    # Typography and value case are forgiven; dropped or changed words are not, and only the bad item goes.
+    trimmed = "North Korea's fictional unit used a loader."
+    data["summary"][0] = trimmed
+    data["activity"] = [{"value": "the training team", "quote": sentences[2]},
+                        {"value": "invented", "quote": "Not in the article."}]
+    issues = []
+    result = analyze(article, cfg, lambda *_: json.dumps(data), technique_index(BUNDLE), lambda *x: issues.append(x))
+    assert result.summary == sentences[1:] and trimmed not in result.summary
+    assert [d.value for d in result.activity] == ["the training team"]
+    assert {i[0] for i in issues} == {"unsupported_summary", "unsupported_detail"}
 
 
 def test_retry_prompt_names_the_rejected_sentence(cfg):
     bad = article_json()
     bad["summary"][0] = "The exercise used a made-up name."
+    bad["summary"][1] = "A second made-up sentence."
     prompts, answers = [], iter([json.dumps(bad), json.dumps(article_json())])
     def ask(system, payload):
         prompts.append(system)

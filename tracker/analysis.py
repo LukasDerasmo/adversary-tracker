@@ -154,25 +154,41 @@ def canon(value: str) -> str:
 def analyze(article: Article, cfg: Config, ask: Ask, catalog: dict[str, str], issue: Issue) -> Analysis | None:
     text = article.body[:cfg.max_chars_per_article]
     source = canon(text)
+    def verbatim(sentence: str) -> bool:
+        # A substring of a sentence could omit a negation. Require sentence boundaries.
+        boundary = r"(?:^|\n|(?<=[.!?])\s+)"
+        return bool(sentence and "\n" not in sentence and re.search(r'[.!?]"?$', sentence)
+                    and re.search(boundary + re.escape(sentence) + r"(?=\s|$)", source))
+
     def check(result: Analysis) -> None:
-        if len(set(result.summary)) != len(result.summary):
-            raise ValueError("summary repeats a sentence; use distinct sentences")
-        for sentence in map(canon, result.summary):
-            # A substring of a sentence could omit a negation. Require sentence boundaries.
-            boundary = r"(?:^|\n|(?<=[.!?])\s+)"
-            if (not sentence or "\n" in sentence or not re.search(boundary + re.escape(sentence) + r"(?=\s|$)", source)
-                    or not re.search(r'[.!?]"?$', sentence)):
-                raise ValueError("this summary item is not one complete sentence copied word for word from "
-                                 f"source_text; pick a different sentence or copy it exactly: {sentence[:250]!r}")
-        for detail in [*result.sectors, *result.countries, *result.activity]:
-            if canon(detail.quote) not in source or canon(detail.value) not in canon(detail.quote):
-                raise ValueError("this quote is not verbatim in source_text, or its value is not inside the quote; "
-                                 f"fix it or drop the entry: {detail.value[:60]!r} / {detail.quote[:200]!r}")
+        # Drop only the items that fail verification, so one trimmed sentence or a lower-cased
+        # value doesn't discard every verified sentence from the article. Nothing unverified is kept.
+        summary, rejected = [], []
+        for sentence in dict.fromkeys(result.summary):
+            (summary if verbatim(canon(sentence)) else rejected).append(sentence)
+        for sentence in rejected:
+            issue("unsupported_summary", article.url, sentence[:200])
+        if len(summary) < 2:
+            raise ValueError("fewer than two summary items are complete sentences copied word for word from "
+                             "source_text, including any parentheses, acronyms and attribution. Rejected: "
+                             + " | ".join(repr(s[:200]) for s in rejected))
+        result.summary = summary
+        for field in ("sectors", "countries", "activity"):
+            kept = []
+            for detail in getattr(result, field):
+                quote = canon(detail.quote)
+                if quote in source and canon(detail.value).casefold() in quote.casefold():
+                    kept.append(detail)
+                else:
+                    issue("unsupported_detail", article.url, f"{field}: {detail.value[:80]}")
+            setattr(result, field, kept)
 
     result = structured(ask, Analysis, "Select 3–5 distinct, complete, consecutive-word source sentences "
-                        "for an extractive summary. Keep attribution and uncertainty. For sectors, countries "
-                        "and activity, copy a literal value and its supporting quotation. Use empty lists "
-                        "where unknown. Suggest applicable Enterprise ATT&CK IDs with exact supporting quotes.",
+                        "for an extractive summary. Copy each sentence exactly as written, including any "
+                        "parentheses, acronyms and attribution; never shorten or rephrase it. Keep attribution "
+                        "and uncertainty. For sectors, countries and activity, copy a literal value and its "
+                        "supporting quotation. Use empty lists where unknown. Suggest applicable Enterprise "
+                        "ATT&CK IDs with exact supporting quotes.",
                         {"group": cfg.group_name, "title": article.title, "source_text": text}, article.url, issue, check)
     if result:
         valid = []
@@ -189,10 +205,15 @@ def analyze(article: Article, cfg: Config, ask: Ask, catalog: dict[str, str], is
 
 def rollup(ask: Ask, summaries: dict[str, list[str]], issue: Issue) -> list[Claim]:
     def check(result: Rollup) -> None:
+        kept = []
         for claim in result.claims:
-            if canon(claim.sentence) not in map(canon, summaries.get(claim.url, [])):
+            if canon(claim.sentence) in map(canon, summaries.get(claim.url, [])):
+                kept.append(claim)
+            else:
                 issue("uncited_claim", "", "Claim did not match a verified sentence and its source URL")
-                raise ValueError("Unknown source/sentence pair")
+        if not kept:
+            raise ValueError("no claim copies a verified sentence together with its own URL exactly")
+        result.claims = kept
     result = structured(ask, Rollup, "Select the most newsworthy distinct observations across these reports. "
                         "Copy each selected sentence and its corresponding URL exactly. Return one to 25 claims.",
                         summaries, "", issue, check)
