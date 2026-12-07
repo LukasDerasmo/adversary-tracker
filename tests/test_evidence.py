@@ -5,9 +5,10 @@ import pytest
 from pydantic import ValidationError
 
 from tracker.analysis import Analysis, analyze, rollup, technique_index
-from tracker.collect import Article, Seen, match_aliases, url_key
+from tracker.collect import Article, Seen, collect, match_aliases, url_key
+from tracker.config import Source
 from tracker.indicators import extract
-from conftest import BODY, BUNDLE, SENTENCES, URL, article_json
+from conftest import BODY, BUNDLE, DATE, SENTENCES, URL, FakeReader, article_json
 
 
 @pytest.mark.parametrize("text,expected", [
@@ -89,3 +90,27 @@ def test_rejects_uncited_claims(url, sentence):
     fake = lambda *_: json.dumps({"claims": [{"url": url, "sentence": sentence}]})
     assert rollup(fake, {URL: SENTENCES}, lambda *x: issues.append(x)) == []
     assert [x[0] for x in issues].count("uncited_claim") == 2
+
+
+def test_linked_group_name_keeps_page_spacing_for_any_actor(cfg):
+    # Publishers often link the group name. Model quotes use natural spacing and straight quotes.
+    page = ('<main><h1>Exercise</h1><p>North Korea’s fictional unit (aka <a href="/g">Lazarus Group</a>, '
+            'tracked here for training) used a <a href="/x">loader</a>.</p>'
+            '<p>The fictional analyst reviewed a system inventory.</p>'
+            '<p>The training team recorded “observations” in a worksheet.</p></main>').encode()
+    cfg.group_name, cfg.aliases = "Lazarus Group", ["Lazarus", "Diamond Sleet"]
+    cfg.sources = [Source(name="Publisher", url=URL, kind="article")]
+    (article,), _ = collect(cfg, FakeReader({URL: page}), Seen(), DATE)
+    assert article.aliases == ["Lazarus Group", "Lazarus"]
+    assert "(aka Lazarus Group, tracked here for training) used a loader." in article.body
+    sentences = ["North Korea's fictional unit (aka Lazarus Group, tracked here for training) used a loader.",
+                 "The fictional analyst reviewed a system inventory.",
+                 'The training team recorded "observations" in a worksheet.']
+    data = {"summary": sentences, "sectors": [], "countries": [{"value": "North Korea", "quote": sentences[0]}],
+            "activity": [], "techniques": [{"id": "T1082", "quote": sentences[1]}]}
+    issues = []
+    result = analyze(article, cfg, lambda *_: json.dumps(data), technique_index(BUNDLE), lambda *x: issues.append(x))
+    assert result and [t.id for t in result.techniques] == ["T1082"] and not issues
+    # Typography is forgiven; dropped or changed words still are not.
+    data["summary"][0] = "North Korea's fictional unit (aka Lazarus Group) used a loader."
+    assert analyze(article, cfg, lambda *_: json.dumps(data), {}, lambda *x: None) is None

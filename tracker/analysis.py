@@ -5,6 +5,7 @@ import os
 import re
 import tempfile
 import time
+import unicodedata
 from pathlib import Path
 from typing import Annotated, Any, Callable, TypeVar
 
@@ -134,18 +135,33 @@ def structured(ask: Ask, schema: type[T], instruction: str, data: Any, url: str,
     return None
 
 
+QUOTES = str.maketrans({"‘": "'", "’": "'", "‚": "'", "′": "'", "“": '"', "”": '"', "„": '"', "″": '"'})
+
+
+def canon(value: str) -> str:
+    """Typographic form only: same words in the same order still required. Line breaks are kept
+    because they mark sentence boundaries."""
+    value = unicodedata.normalize("NFKC", value).translate(QUOTES)
+    value = re.sub(r"[^\S\n]+", " ", value)
+    value = re.sub(r" +([,.;:!?)\]])", r"\1", value)
+    value = re.sub(r"([(\[]) +", r"\1", value)
+    return "\n".join(line.strip() for line in value.split("\n")).strip()
+
+
 def analyze(article: Article, cfg: Config, ask: Ask, catalog: dict[str, str], issue: Issue) -> Analysis | None:
     text = article.body[:cfg.max_chars_per_article]
+    source = canon(text)
     def check(result: Analysis) -> None:
         if len(set(result.summary)) != len(result.summary):
             raise ValueError("Repeated sentence")
-        for sentence in result.summary:
+        for sentence in map(canon, result.summary):
             # A substring of a sentence could omit a negation. Require sentence boundaries.
             boundary = r"(?:^|\n|(?<=[.!?])\s+)"
-            if not re.search(boundary + re.escape(sentence) + r"(?=\s|$)", text) or not re.search(r'[.!?]["”]?$', sentence):
+            if (not sentence or "\n" in sentence or not re.search(boundary + re.escape(sentence) + r"(?=\s|$)", source)
+                    or not re.search(r'[.!?]"?$', sentence)):
                 raise ValueError("Missing complete source sentence")
         for detail in [*result.sectors, *result.countries, *result.activity]:
-            if detail.quote not in text or detail.value not in detail.quote:
+            if canon(detail.quote) not in source or canon(detail.value) not in canon(detail.quote):
                 raise ValueError("Detail lacks source evidence")
 
     result = structured(ask, Analysis, "Select 3–5 distinct, complete, consecutive-word source sentences "
@@ -158,7 +174,7 @@ def analyze(article: Article, cfg: Config, ask: Ask, catalog: dict[str, str], is
         for candidate in result.techniques:
             if candidate.id not in catalog:
                 issue("invalid_technique", article.url, candidate.id if re.fullmatch(r"T\d{4}(?:\.\d{3})?", candidate.id) else "(malformed ID)")
-            elif candidate.quote not in text:
+            elif canon(candidate.quote) not in source:
                 issue("unsupported_technique", article.url, candidate.id)
             elif candidate.id not in {x.id for x in valid}:
                 valid.append(candidate)
@@ -169,7 +185,7 @@ def analyze(article: Article, cfg: Config, ask: Ask, catalog: dict[str, str], is
 def rollup(ask: Ask, summaries: dict[str, list[str]], issue: Issue) -> list[Claim]:
     def check(result: Rollup) -> None:
         for claim in result.claims:
-            if claim.sentence not in summaries.get(claim.url, []):
+            if canon(claim.sentence) not in map(canon, summaries.get(claim.url, [])):
                 issue("uncited_claim", "", "Claim did not match a verified sentence and its source URL")
                 raise ValueError("Unknown source/sentence pair")
     result = structured(ask, Rollup, "Select the most newsworthy distinct observations across these reports. "

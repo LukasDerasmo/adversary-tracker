@@ -120,12 +120,23 @@ def entries(source: Source, reader: Reader) -> list[Entry]:
                     embedded = BeautifulSoup(markup, "html.parser")
                     for node in embedded.select("script, style, nav, footer"):
                         node.decompose()
-                    candidate = " ".join(embedded.stripped_strings)
+                    candidate = block_text(embedded)
                     if len(candidate) >= 200 and not candidate.endswith(("…", "...", "[…]")):
                         feed_text = candidate
                         break
             result.append(Entry(urljoin(page.url, item.link), item.get("title", ""), published, feed_text))
     return result
+
+
+def block_text(node) -> str:
+    # Paragraph boundaries distinguish complete sentences from title and byline text.
+    for block in node.select("p, h1, h2, h3, h4, h5, h6, li, tr, td, th, dt, dd, pre, blockquote, "
+                             "figcaption, section, article, div, br"):
+        block.insert_before("\n")
+        block.insert_after("\n")
+    # Join with "" so inline links keep the page's own spacing ("Lazarus Group, tracked by"
+    # rather than "Lazarus Group , tracked by"); model quotes are checked against this text.
+    return "\n".join(" ".join(line.split()) for line in node.get_text("").splitlines() if line.strip())
 
 
 def read_article(source: Source, item: Entry, reader: Reader, names: list[str]) -> Article:
@@ -147,11 +158,7 @@ def read_article(source: Source, item: Entry, reader: Reader, names: list[str]) 
         raise FetchError("could not identify article text")
     for node in container.select("script, style, nav, aside, header nav, footer, form, noscript, [hidden], .related-posts"):
         node.decompose()
-    # Paragraph boundaries distinguish complete sentences from title and byline text.
-    for block in container.select("p, h1, h2, h3, li, tr, pre, blockquote, div"):
-        block.insert_before("\n")
-        block.insert_after("\n")
-    body = "\n".join(" ".join(line.split()) for line in container.get_text(" ").splitlines() if line.strip())
+    body = block_text(container)
     if not title or len(body) < 60:
         raise FetchError("article title or full text unavailable")
     url = url_key(page.url)
