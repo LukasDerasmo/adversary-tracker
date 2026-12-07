@@ -76,9 +76,10 @@ def searchable(term: str) -> bool:
     return len(term.split()) > 1 or bool(CODE_NAME.fullmatch(term) or CAMEL.fullmatch(term))
 
 
-def queries(cfg: Config) -> list[str]:
+def queries(cfg: Config, extra: list[str] = ()) -> list[str]:
+    """The group's distinctive names first, then learned terms (its own malware and campaigns)."""
     terms: dict[str, str] = {}
-    for term in [cfg.group_name, *cfg.aliases]:
+    for term in [cfg.group_name, *cfg.aliases, *extra]:
         term = " ".join(term.split())
         if term and searchable(term):
             terms.setdefault(term.casefold(), term)
@@ -96,8 +97,12 @@ def published(value: object) -> datetime | None:
     return (stamp if stamp.tzinfo else stamp.replace(tzinfo=UTC)).astimezone(UTC)
 
 
-def discover(cfg: Config, now: datetime | None = None) -> tuple[dict[str, datetime | None], list[str]]:
-    """Returns {article URL: publication time from Brave, if given} and request errors."""
+def discover(cfg: Config, now: datetime | None = None,
+             extra: list[str] = ()) -> tuple[dict[str, datetime | None], list[str]]:
+    """Returns {article URL: publication time from Brave, if given} and request errors.
+
+    One request per name, in order; requests left in the budget fetch the next page for names
+    whose first page was full (busy names like "Lazarus Group" over a 30-day window)."""
     key = os.environ.get("BRAVE_SEARCH_API_KEY", "").strip()
     global last_requests
     last_requests = 0
@@ -111,7 +116,11 @@ def discover(cfg: Config, now: datetime | None = None) -> tuple[dict[str, dateti
     cap = cfg.brave_max_searches
     # Count retries against the request budget as well.
     remaining = cap
-    for term in queries(cfg)[:cap]:
+    names = queries(cfg, extra)
+    plan = [(term, 0) for term in names[:cap]]
+    full: list[tuple[str, int]] = []
+    while plan:
+        term, page = plan.pop(0)
         for attempt in range(2):
             if not remaining:
                 return results, errors
@@ -119,7 +128,7 @@ def discover(cfg: Config, now: datetime | None = None) -> tuple[dict[str, dateti
             last_requests += 1
             try:
                 resp = requests.get(ENDPOINT, headers={"Accept": "application/json", "X-Subscription-Token": key},
-                                    params={"q": term, "count": cfg.brave_results_per_search,
+                                    params={"q": term, "count": cfg.brave_results_per_search, "offset": page,
                                             "freshness": window, "spellcheck": "false"},
                                     timeout=15, allow_redirects=False)
                 status = resp.status_code
@@ -133,6 +142,8 @@ def discover(cfg: Config, now: datetime | None = None) -> tuple[dict[str, dateti
                 hits = resp.json().get("results", [])
                 if not isinstance(hits, list):
                     raise ValueError("invalid results")
+                if len(hits) >= cfg.brave_results_per_search and page < 4:
+                    full.append((term, page + 1))
                 for hit in hits[:cfg.brave_results_per_search]:
                     if (isinstance(hit, dict) and isinstance(hit.get("url"), str)
                             and not blocked(urlsplit(hit["url"]).hostname or "")):
@@ -140,4 +151,6 @@ def discover(cfg: Config, now: datetime | None = None) -> tuple[dict[str, dateti
             except (requests.RequestException, ValueError, AttributeError):
                 errors.append("search request or response unavailable")
             break
+        if not plan and full and remaining:
+            plan, full = full, []
     return results, errors

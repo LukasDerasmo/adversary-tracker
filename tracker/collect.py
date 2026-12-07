@@ -286,7 +286,7 @@ def collect(cfg: Config, reader: Reader, seen: Seen, now: datetime,
             if configured:
                 items = entries(configured, reader)
             else:
-                hits, errors = discovery.discover(cfg, now)
+                hits, errors = discovery.discover(cfg, now, list(learned or {}))
                 row.requests = discovery.last_requests
                 row.errors.extend(errors)
                 # Search titles are not publisher evidence; Brave's publication date is a first filter.

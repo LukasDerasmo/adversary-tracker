@@ -179,3 +179,13 @@ def test_search_hits_may_redirect_between_bare_and_www_hosts(cfg, monkeypatch):
     reader.get = get
     collect(cfg, reader, Seen(), DATE)
     assert seen_hosts == [{"publisher.org", "www.publisher.org"}]
+
+
+def test_spare_requests_go_to_learned_terms_then_next_pages(cfg, monkeypatch):
+    cfg.group_name, cfg.aliases = "Volt Typhoon", ["DEV-0391"]
+    cfg.brave_max_searches, cfg.brave_results_per_search = 5, 2
+    full = response(200, [{"url": "https://publisher.org/a"}, {"url": "https://publisher.org/b"}])
+    get = setup_api(monkeypatch, [full, response(200, []), response(200, []), full, full])
+    discovery.discover(cfg, DATE, ["VersaMem"])
+    asked = [(c.kwargs["params"]["q"], c.kwargs["params"]["offset"]) for c in get.call_args_list]
+    assert asked == [('"Volt Typhoon"', 0), ('"DEV-0391"', 0), ('"VersaMem"', 0), ('"Volt Typhoon"', 1), ('"Volt Typhoon"', 2)]
