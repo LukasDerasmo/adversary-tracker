@@ -4,6 +4,12 @@ Building an AI-backed workflow for reporting on cyber incidents to follow advers
 
 Tracker checks seven public publishers every Monday at **13:00 UTC**. It looks for one group's names in article titles and bodies, uses Gemini to prepare a cited first pass, and opens a GitHub pull request containing a Markdown draft and the updated collection history. You supply the bottom line, key judgments, confidence levels, and outlook.
 
+## Open the dashboard
+
+On Windows, download and extract the repository, then double-click **Open Tracker.cmd**. Keep its console window open while using the dashboard. It opens in your default browser. On macOS or Linux, run `python3 dashboard.py` from the repository folder.
+
+The dashboard uses Python 3.11+ and the signed-in GitHub CLI (`gh auth login` for first-time setup). It requires no Python packages. Run the weekly tracker or the May 2023 historical backfill, follow progress, read drafts, and download Markdown. GitHub Actions performs the collection using the repository secret. Historical drafts are available while their GitHub artifacts are retained.
+
 ## Enable free Gemini analysis
 
 1. Open [Google AI Studio's API keys page](https://aistudio.google.com/apikey). Select or create a project that shows **Free tier**. Leave paid billing disabled. Select **Create API key** and copy the value.
