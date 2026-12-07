@@ -180,6 +180,21 @@ def test_catalog_includes_ics_techniques_and_works_without_them(cfg):
     assert load_catalog(cfg) == {"T1082": "System Information Discovery"}
 
 
+def test_related_headline_line_is_not_article_text(cfg):
+    # SecurityWeek puts "Related: <other headline>" paragraphs inside the article body.
+    page = ('<main><h1>Supply chain RAT</h1>'
+            '<p>The fictional analyst reviewed a system inventory during the supply chain intrusion.</p>'
+            '<p><strong>Related:</strong> <a href="/x">Onyx Sleet Targets Defense Firms</a></p>'
+            '<p>Onyx Sleet was not involved, the fictional analyst noted.</p></main>').encode()
+    cfg.group_name, cfg.aliases = "Lazarus Group", ["Onyx Sleet"]
+    cfg.sources = [Source(name="Publisher", url=URL, kind="article")]
+    (article,), _ = collect(cfg, FakeReader({URL: page}), Seen(), DATE)
+    assert "Targets Defense Firms" not in article.body and "was not involved" in article.body
+    page = page.replace(b"<p>Onyx Sleet was not involved, the fictional analyst noted.</p>", b"")
+    articles, _ = collect(cfg, FakeReader({URL: page}), Seen(), DATE)
+    assert not articles
+
+
 def test_wordpress_related_post_grid_is_not_article_text(cfg):
     # Microsoft's blog ends posts with a WordPress query loop of teaser cards for other posts.
     page = ('<main class="wp-block-group"><h1>Supply chain RAT</h1>'

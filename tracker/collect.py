@@ -151,9 +151,24 @@ def boilerplate(tag) -> bool:
     return bool(words & BOILERPLATE_WORDS) or any(pair <= words for pair in BOILERPLATE_PAIRS)
 
 
+LINK_LINE = re.compile(r"(?i)^\s*(?:related|read more|also read|see also|recommended|more from \w+)\s*:")
+
+
+def link_line(tag) -> bool:
+    """'Related: <headline of another article>' paragraphs inside the body (SecurityWeek)."""
+    if tag.name not in {"p", "li", "div", "h4", "h5"} or not tag.find("a"):
+        return False
+    text = tag.get_text(" ", strip=True)
+    linked = sum(len(a.get_text(" ", strip=True)) for a in tag.find_all("a"))
+    return bool(LINK_LINE.match(text)) and linked >= len(text) / 2
+
+
 def strip_boilerplate(node) -> None:
     for tag in node.select(BOILERPLATE_TAGS):
         tag.decompose()
+    for tag in node.find_all(link_line):
+        if not tag.decomposed:
+            tag.decompose()
     total = len(node.get_text(" ", strip=True)) or 1
     for tag in node.find_all(boilerplate):
         # A block holding most of the page is the article itself, whatever its class says.
