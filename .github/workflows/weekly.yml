@@ -1,0 +1,115 @@
+name: Weekly draft
+on:
+  schedule:
+    - cron: '0 13 * * 1'
+  workflow_dispatch:
+    inputs:
+      verify_model:
+        description: Verify Gemini with a fictional passage and a cited roll-up
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tracker-weekly
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      GH_TOKEN: ${{ github.token }}
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pytest -q
+      - name: Choose draft branch and recover an interrupted PR
+        id: draft
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY' >> "$GITHUB_ENV"
+          from datetime import datetime, UTC
+          from tracker.config import read_config
+          from tracker.report import slug
+          cfg = read_config()
+          today = datetime.now(UTC).date().isoformat()
+          print(f"DAY={today}")
+          print(f"GROUP={cfg.group_name}")
+          print(f"BRANCH=tracker/weekly-{today}-{slug(cfg.group_name)}")
+          print(f"DB={cfg.database.as_posix()}")
+          print(f"DRAFT={cfg.draft_directory.as_posix()}/{today}-{slug(cfg.group_name)}.md")
+          print(f"CACHE={cfg.attack_cache.as_posix()}")
+          PY
+      - name: Find prior draft history
+        id: history
+        shell: bash
+        run: |
+          set -euo pipefail
+          current=$(gh pr list --head "$BRANCH" --state all --json url --jq '.[0].url // empty')
+          if [[ -n "$current" ]]; then
+            echo "Existing draft: $current" >> "$GITHUB_STEP_SUMMARY"
+            echo "done=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          prior=$(gh pr list --state open --limit 500 --json headRefName,isCrossRepository,createdAt \
+            --jq '[.[] | select(.isCrossRepository == false and (.headRefName | startswith("tracker/weekly-")))] | sort_by(.createdAt) | last | .headRefName // empty')
+          base=${prior:-$DEFAULT_BRANCH}
+          echo "BASE=$base" >> "$GITHUB_ENV"
+          if git show-ref --verify --quiet "refs/remotes/origin/$BRANCH"; then
+            gh pr create --head "$BRANCH" --base "$base" --title "Weekly draft: $GROUP $DAY" \
+              --body "Review the draft and complete the analyst sections." >> "$GITHUB_STEP_SUMMARY"
+            echo "done=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git worktree add -b "$BRANCH" "$RUNNER_TEMP/weekly" "origin/$base"
+          if [[ -f "$RUNNER_TEMP/weekly/$DB" ]]; then
+            mkdir -p "$(dirname "$DB")"
+            cp "$RUNNER_TEMP/weekly/$DB" "$DB"
+          fi
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.history.outputs.done != 'true'
+        with:
+          path: ${{ env.CACHE }}
+          key: enterprise-attack-${{ runner.os }}-${{ env.DAY }}
+          restore-keys: enterprise-attack-${{ runner.os }}-
+      - name: Collect reporting and prepare the draft
+        if: steps.history.outputs.done != 'true'
+        env:
+          GEMINI_API_KEY: ${{ secrets.SHUSH }}
+        run: python -m tracker run
+      - name: Verify Gemini with a fictional passage
+        if: github.event_name == 'workflow_dispatch' && inputs.verify_model
+        env:
+          GEMINI_API_KEY: ${{ secrets.SHUSH }}
+        run: python -m tracker.check_gemini
+      - name: Commit draft and database and open a pull request
+        if: steps.history.outputs.done != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          install -m 0644 -D "$DB" "$RUNNER_TEMP/weekly/$DB"
+          install -m 0644 -D "$DRAFT" "$RUNNER_TEMP/weekly/$DRAFT"
+          cd "$RUNNER_TEMP/weekly"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- "$DB" "$DRAFT"
+          git commit -m "Weekly draft: $GROUP $DAY"
+          git push origin "HEAD:refs/heads/$BRANCH"
+          gh pr create --head "$BRANCH" --base "$BASE" --title "Weekly draft: $GROUP $DAY" \
+            --body "Review the source links, finish the analyst sections, and merge to keep the collection history." >> "$GITHUB_STEP_SUMMARY"
