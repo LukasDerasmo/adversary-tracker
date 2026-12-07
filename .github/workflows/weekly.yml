@@ -61,7 +61,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          current=$(gh pr list --head "$BRANCH" --state all --json url --jq '.[0].url // empty')
+          # An open or merged draft means today's work is done. A closed, unmerged draft was
+          # discarded on purpose (delete its branch too), so collect again.
+          current=$(gh pr list --head "$BRANCH" --state all --json url,state \
+            --jq '[.[] | select(.state != "CLOSED")][0].url // empty')
           if [[ -n "$current" ]]; then
             echo "Existing draft: $current" >> "$GITHUB_STEP_SUMMARY"
             echo "done=true" >> "$GITHUB_OUTPUT"
