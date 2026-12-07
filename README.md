@@ -24,7 +24,7 @@ See the [sample draft](examples/sample-draft.md) for a worked example with ficti
 
 Open `reports/drafts/YYYY-MM-DD-<group>.md` in the weekly PR. Follow the source links and check attribution, quote context, technique assignments and IOC relevance. A public address or domain in an article may simply be a reference. The AI Note gives collection counts, gaps, rejected outputs and dropped technique IDs. Fill the four **[ANALYST WRITES]** prompts. Merge the PR to save the database history. Move the finished Markdown into your site's Writing collection and change `draft: true` to `draft: false` when you want to publish.
 
-If last week's PR is still open, the new branch starts from its collection history. Review and merge those PRs oldest first, retargeting the newer PR to the default branch if GitHub still shows the older branch as its base. A repeat dispatch for an existing dated PR links to that PR and preserves the analyst's edits.
+Each weekly draft starts from the default branch and uses the collection history already saved there. Rerunning for the same group on the same UTC date closes an open draft PR without merging, removes its draft branch, and collects fresh. Save a copy of any unmerged analyst edits before rerunning. The dashboard and GitHub use this behavior by default. The optional `force_rerun` input marks an explicit rerun in the GitHub run summary.
 
 ## Run on your computer
 
