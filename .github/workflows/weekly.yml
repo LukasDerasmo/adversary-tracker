@@ -8,6 +8,10 @@ on:
         description: Verify Gemini with a fictional passage and a cited roll-up
         type: boolean
         default: false
+      lookback_days:
+        description: One-off backfill window in days (1-90). Empty uses lookback_days from config.yaml.
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -95,7 +99,8 @@ jobs:
         if: steps.history.outputs.done != 'true'
         env:
           GEMINI_API_KEY: ${{ secrets.SHUSH }}
-        run: python -m tracker run
+          LOOKBACK: ${{ inputs.lookback_days }}
+        run: python -m tracker run ${LOOKBACK:+--lookback-days "$LOOKBACK"}
       - name: Verify Gemini with a fictional passage
         if: github.event_name == 'workflow_dispatch' && inputs.verify_model
         env:
@@ -104,6 +109,8 @@ jobs:
       - name: Commit draft and database and open a pull request
         if: steps.history.outputs.done != 'true'
         shell: bash
+        env:
+          LOOKBACK: ${{ inputs.lookback_days }}
         run: |
           set -euo pipefail
           install -m 0644 -D "$DB" "$RUNNER_TEMP/weekly/$DB"
@@ -113,6 +120,8 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -- "$DB" "$DRAFT"
           git commit -m "Weekly draft: $GROUP $DAY"
+          window=""
+          if [[ -n "${LOOKBACK:-}" ]]; then window=" Backfill: this draft covers the last $LOOKBACK days, not one week."; fi
           git push origin "HEAD:refs/heads/$BRANCH"
           gh pr create --head "$BRANCH" --base "$BASE" --title "Weekly draft: $GROUP $DAY" \
-            --body "Review the source links, finish the analyst sections, and merge to keep the collection history." >> "$GITHUB_STEP_SUMMARY"
+            --body "Review the source links, finish the analyst sections, and merge to keep the collection history.$window" >> "$GITHUB_STEP_SUMMARY"

@@ -17,7 +17,10 @@ from .store import connect
 def main() -> int:
     parser = argparse.ArgumentParser(description="Weekly threat intelligence drafts")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("run").add_argument("--dry-run", action="store_true")
+    run_parser = commands.add_parser("run")
+    run_parser.add_argument("--dry-run", action="store_true")
+    # One-off backfill, e.g. when a group starts being tracked; scheduled runs use config.yaml.
+    run_parser.add_argument("--lookback-days", type=int, choices=range(1, 91), metavar="1-90")
     commands.add_parser("report").add_argument("--date", type=date.fromisoformat, required=True)
     commands.add_parser("stats")
     args = parser.parse_args()
@@ -27,6 +30,8 @@ def main() -> int:
     try:
         cfg = read_config()
         if args.command == "run":
+            if args.lookback_days:
+                cfg.lookback_days = args.lookback_days
             run(cfg, dry=args.dry_run)
             return 0
         if not cfg.database.is_file():
