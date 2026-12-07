@@ -222,3 +222,37 @@ def test_wordpress_related_post_grid_is_not_article_text(cfg):
     cfg.sources = [Source(name="Publisher", url=URL, kind="article")]
     articles, rows = collect(cfg, FakeReader({URL: page}), Seen(), DATE)
     assert not articles and rows[0].collected == 1
+
+
+def test_badge_digits_are_not_glued_onto_indicators(cfg):
+    from bs4 import BeautifulSoup
+    from tracker.collect import block_text
+    html = ('<div><p>Exploited CVE-2021-21551<span class="count">6</span> and '
+            'CVE-2025-49113<sup>11</sup>, via <a href="#">Lazarus Group</a>, tracked by Unit 42.</p></div>')
+    text = block_text(BeautifulSoup(html, "html.parser"))
+    assert "CVE-2021-21551 6" in text and "CVE-2025-49113 11" in text
+    assert "Lazarus Group, tracked" in text
+    assert {i.value for i in extract(text, URL) if i.kind == "cve"} == {"CVE-2021-21551", "CVE-2025-49113"}
+
+
+def test_unassigned_cves_are_dropped(tmp_path, monkeypatch):
+    from tracker import cves
+    asked = []
+    def lookup(cve, user_agent):
+        asked.append(cve)
+        return {"CVE-2021-21551": True, "CVE-2021-215516": False}.get(cve)
+    monkeypatch.setattr(cves, "lookup", lookup)
+    found = extract("CVE-2021-21551 CVE-2021-215516 CVE-2026-99999 and indicator[.]net", URL)
+    cache = tmp_path / "cves.json"
+    kept = {i.value for i in cves.verified(found, cache, "ua")}
+    # Unassigned ID dropped, unreachable check kept, non-CVE indicators untouched.
+    assert kept == {"CVE-2021-21551", "CVE-2026-99999", "indicator[.]net"}
+    asked.clear()
+    cves.verified(found, cache, "ua")
+    assert asked == ["CVE-2026-99999"]  # known answers come from the cache
+
+
+def test_cve_record_url():
+    from tracker.cves import record_url
+    assert record_url("CVE-2021-21551").endswith("/cves/2021/21xxx/CVE-2021-21551.json")
+    assert record_url("CVE-2024-1234").endswith("/cves/2024/1xxx/CVE-2024-1234.json")

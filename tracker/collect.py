@@ -33,6 +33,17 @@ def url_key(url: str) -> str:
     return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path or "/", urlencode(query), ""))
 
 
+# A page found by web search counts only if it reads as threat reporting. Two different terms,
+# so one passing "hack" in a game review isn't enough.
+CONTEXT = re.compile(r"(?i)\b(malware|threat actors?|APT\d*|hack(?:er|ers|ing|ed)|cyber\w*|ransomware|phishing|"
+                     r"exploit\w*|vulnerabilit\w+|backdoor|espionage|intrusions?|state-sponsored|North Korea\w*|"
+                     r"DPRK|China-nexus|Russia-nexus|Iran-nexus|indicators of compromise|IOCs?|C2|command[- ]and[- ]control)\b")
+
+
+def threat_context(text: str) -> bool:
+    return len({m.casefold() for m in CONTEXT.findall(text)}) >= 2
+
+
 def match_aliases(text: str, names: list[str]) -> list[str]:
     haystack = normalized(text)
     return [name for name in dict.fromkeys(names) if name.strip() and re.search(
@@ -185,7 +196,10 @@ def block_text(node) -> str:
         block.insert_after("\n")
     # Join with "" so inline links keep the page's own spacing ("Lazarus Group, tracked by"
     # rather than "Lazarus Group , tracked by"); model quotes are checked against this text.
-    return "\n".join(" ".join(line.split()) for line in node.get_text("").splitlines() if line.strip())
+    # But where two elements meet letter-to-digit with no space ("CVE-2021-21551" then a "6"
+    # badge or footnote), a space goes between them, or the indicator gets the digit glued on.
+    text = re.sub(r"(?<=\w)\x00(?=\w)", " ", node.get_text("\x00")).replace("\x00", "")
+    return "\n".join(" ".join(line.split()) for line in text.splitlines() if line.strip())
 
 
 def page_title(soup) -> str:
@@ -247,6 +261,8 @@ def collect(cfg: Config, reader: Reader, seen: Seen, now: datetime) -> tuple[lis
                 try:
                     source = configured
                     if source is None:
+                        if discovery.blocked(urlsplit(item.url).hostname or ""):
+                            continue
                         host = discovery.public_host(item.url)
                         source = Source(name=discovery.NAME, url=f"https://{host}", kind="article")
                     if not allowed_url(item.url, source.hosts):
@@ -274,8 +290,16 @@ def collect(cfg: Config, reader: Reader, seen: Seen, now: datetime) -> tuple[lis
                     if article.published and not start <= datetime.fromisoformat(article.published) <= now:
                         row.old += 1
                         continue
+                    if configured is None and not article.published:
+                        # Undated search hits are reference pages (encyclopedias, actor profiles,
+                        # "APT groups list") with nothing new to report this week.
+                        row.old += 1
+                        continue
                     row.collected += 1
                     if not article.aliases:
+                        continue
+                    if configured is None and not threat_context(article.title + "\n" + article.body):
+                        log.info("%s | not threat reporting | %s", source.name, key)
                         continue
                     if seen.duplicate(article):
                         row.duplicates += 1

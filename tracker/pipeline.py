@@ -5,7 +5,7 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-from . import discovery, store
+from . import cves, discovery, store
 from .analysis import Ask, analyze, gemini, load_catalog, rollup
 from .collect import Seen, collect
 from .config import Config
@@ -14,6 +14,11 @@ from .indicators import extract
 from .report import render, write_report
 
 log = logging.getLogger(__name__)
+
+
+def indicators(cfg: Config, article):
+    return cves.verified(extract(article.body, article.url), cfg.attack_cache.with_name("cves.json"),
+                         cfg.user_agent)
 
 
 def run(cfg: Config, dry: bool = False, *, reader: Reader | None = None, ask: Ask | None = None,
@@ -30,7 +35,7 @@ def run(cfg: Config, dry: bool = False, *, reader: Reader | None = None, ask: As
             articles, _ = collect(cfg, reader, seen, now)
             for a in articles:
                 log.info("Would retain %s | aliases=%s | IOCs=%s", a.url, ", ".join(a.aliases),
-                         [(i.kind, i.value) for i in extract(a.body, a.url)])
+                         [(i.kind, i.value) for i in indicators(cfg, a)])
             log.info("Dry run complete: %d new matches. No model calls or database writes.", len(articles))
             return None
 
@@ -73,7 +78,7 @@ def run(cfg: Config, dry: bool = False, *, reader: Reader | None = None, ask: As
                             problems.append(f"Skipped an article after two invalid model responses: {article.url}")
                             continue
                         store.save_article(db, key, cfg.group_name, article, sources[article.source],
-                                           result, extract(article.body, article.url), catalog)
+                                           result, indicators(cfg, article), catalog)
                         summaries[article.url] = result.summary
                     if summaries:
                         claims = rollup(counted, summaries, issue)
