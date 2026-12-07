@@ -114,3 +114,14 @@ def test_linked_group_name_keeps_page_spacing_for_any_actor(cfg):
     # Typography is forgiven; dropped or changed words still are not.
     data["summary"][0] = "North Korea's fictional unit (aka Lazarus Group) used a loader."
     assert analyze(article, cfg, lambda *_: json.dumps(data), {}, lambda *x: None) is None
+
+
+def test_retry_prompt_names_the_rejected_sentence(cfg):
+    bad = article_json()
+    bad["summary"][0] = "The exercise used a made-up name."
+    prompts, answers = [], iter([json.dumps(bad), json.dumps(article_json())])
+    def ask(system, payload):
+        prompts.append(system)
+        return next(answers)
+    result = analyze(Article("s", URL, "title", BODY, None, []), cfg, ask, technique_index(BUNDLE), lambda *x: None)
+    assert result and "Rejected:" not in prompts[0] and "The exercise used a made-up name." in prompts[1]

@@ -131,7 +131,10 @@ def structured(ask: Ask, schema: type[T], instruction: str, data: Any, url: str,
         except (ValidationError, ValueError) as exc:
             reason = "invalid JSON/schema" if isinstance(exc, ValidationError) else "unsupported evidence"
             issue("schema_or_evidence", url, reason)
-            prompt += "\nCorrect your last response. Return the required structure and exact source wording."
+            # Say what failed; a bare "try again" lets the model repeat the same paraphrase.
+            problem = str(exc)[:400] if isinstance(exc, ValueError) and not isinstance(exc, ValidationError) else "schema"
+            prompt += ("\nCorrect your last response. Return the required structure and exact source wording. "
+                       "Rejected: " + problem)
     return None
 
 
@@ -153,16 +156,18 @@ def analyze(article: Article, cfg: Config, ask: Ask, catalog: dict[str, str], is
     source = canon(text)
     def check(result: Analysis) -> None:
         if len(set(result.summary)) != len(result.summary):
-            raise ValueError("Repeated sentence")
+            raise ValueError("summary repeats a sentence; use distinct sentences")
         for sentence in map(canon, result.summary):
             # A substring of a sentence could omit a negation. Require sentence boundaries.
             boundary = r"(?:^|\n|(?<=[.!?])\s+)"
             if (not sentence or "\n" in sentence or not re.search(boundary + re.escape(sentence) + r"(?=\s|$)", source)
                     or not re.search(r'[.!?]"?$', sentence)):
-                raise ValueError("Missing complete source sentence")
+                raise ValueError("this summary item is not one complete sentence copied word for word from "
+                                 f"source_text; pick a different sentence or copy it exactly: {sentence[:250]!r}")
         for detail in [*result.sectors, *result.countries, *result.activity]:
             if canon(detail.quote) not in source or canon(detail.value) not in canon(detail.quote):
-                raise ValueError("Detail lacks source evidence")
+                raise ValueError("this quote is not verbatim in source_text, or its value is not inside the quote; "
+                                 f"fix it or drop the entry: {detail.value[:60]!r} / {detail.quote[:200]!r}")
 
     result = structured(ask, Analysis, "Select 3–5 distinct, complete, consecutive-word source sentences "
                         "for an extractive summary. Keep attribution and uncertainty. For sectors, countries "
