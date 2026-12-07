@@ -56,7 +56,8 @@ sources:
     body_selector: .entry-content
   - name: ESET WeLiveSecurity
     url: https://feeds.feedburner.com/eset/blog
-    article_hosts: [www.welivesecurity.com]
+    # WeLiveSecurity posts now redirect to www.eset.com/blog.
+    article_hosts: [www.welivesecurity.com, www.eset.com]
     body_selector: .article-body
 # Dark Reading (https://www.darkreading.com/rss.xml) is left out for the same reason as CISA:
 # its article pages answer GitHub Actions runners with HTTP 403.

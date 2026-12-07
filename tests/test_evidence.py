@@ -195,6 +195,22 @@ def test_related_headline_line_is_not_article_text(cfg):
     assert not articles
 
 
+def test_title_skips_navigation_h1(cfg):
+    # Talos pages start with navigation <h1>s; the article title is in og:title.
+    page = ('<html><head><title>Dead drops | Talos</title><meta property="og:title" content="Dead drops on blockchains">'
+            '</head><body><header><h1>Intelligence Center</h1></header><article>'
+            '<p>The Lazarus APT group hosted C2 configurations in fictional training memo transactions.</p>'
+            '</article></body></html>').encode()
+    cfg.group_name, cfg.aliases = "Lazarus Group", ["Lazarus"]
+    cfg.sources = [Source(name="Publisher", url=URL, kind="article")]
+    (article,), _ = collect(cfg, FakeReader({URL: page}), Seen(), DATE)
+    assert article.title == "Dead drops on blockchains"
+    # A section <h1> inside the body is not the title either; the <h1> the page title names is.
+    page = page.replace(b"<article>", b"<article><h1>Purpose and Scope</h1><h1>Dead drops</h1>")
+    (article,), _ = collect(cfg, FakeReader({URL: page}), Seen(), DATE)
+    assert article.title == "Dead drops"
+
+
 def test_wordpress_related_post_grid_is_not_article_text(cfg):
     # Microsoft's blog ends posts with a WordPress query loop of teaser cards for other posts.
     page = ('<main class="wp-block-group"><h1>Supply chain RAT</h1>'

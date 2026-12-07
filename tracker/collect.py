@@ -187,11 +187,25 @@ def block_text(node) -> str:
     return "\n".join(" ".join(line.split()) for line in node.get_text("").splitlines() if line.strip())
 
 
+def page_title(soup) -> str:
+    """The <h1> that the page's own title names. The first <h1> can be site navigation (Talos:
+    "Intelligence Center") and one inside the body can be a section heading (AhnLab: "Purpose and Scope")."""
+    og = soup.select_one('meta[property="og:title"][content]')
+    reference = " ".join(filter(None, [og["content"] if og else "", soup.title.get_text(" ") if soup.title else ""]))
+    headings = [h.get_text(" ", strip=True) for h in soup.find_all("h1")]
+    for text in headings:
+        if text and normalized(text) in normalized(reference):
+            return text
+    if og and og["content"].strip():
+        return og["content"].strip()
+    return next((t for t in headings if t), soup.title.get_text(" ", strip=True) if soup.title else "")
+
+
 def read_article(source: Source, item: Entry, reader: Reader, names: list[str]) -> Article:
     page = reader.get(item.url, source.hosts)
     soup = BeautifulSoup(page.body, "html.parser")
-    title_node = soup.find("h1") or soup.title
-    title = title_node.get_text(" ", strip=True) if title_node else item.title
+    container = soup.select_one(source.body_selector)
+    title = page_title(soup) or item.title
     stamp = item.published
     if stamp is None:
         node = soup.select_one('meta[property="article:published_time"], meta[itemprop="datePublished"], time[datetime]')
@@ -201,7 +215,6 @@ def read_article(source: Source, item: Entry, reader: Reader, names: list[str]) 
                 stamp = (stamp if stamp.tzinfo else stamp.replace(tzinfo=UTC)).astimezone(UTC)
             except ValueError:
                 pass
-    container = soup.select_one(source.body_selector)
     if not container:
         raise FetchError("could not identify article text")
     strip_boilerplate(container)
