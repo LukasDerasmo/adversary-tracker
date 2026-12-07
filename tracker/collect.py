@@ -134,7 +134,10 @@ BOILERPLATE_TAGS = ("script, style, nav, aside, header nav, footer, form, noscri
 # leaving them in made unrelated articles match. Compared as whole words of the name.
 BOILERPLATE_WORDS = {"related", "nav", "navigation", "toc", "breadcrumb", "breadcrumbs", "pagination",
                      "share", "sharing", "social", "newsletter", "subscribe", "comments", "recommended"}
-BOILERPLATE_PAIRS = [{"post", "nav"}, {"table", "contents"}, {"read", "more"}, {"more", "stories"}]
+# WordPress query loops ("wp-block-query", "wp-block-post-template") are grids of other posts;
+# Microsoft's teaser cards there named Onyx Sleet on unrelated articles.
+BOILERPLATE_PAIRS = [{"post", "nav"}, {"table", "contents"}, {"read", "more"}, {"more", "stories"},
+                     {"block", "query"}, {"post", "template"}]
 
 
 def boilerplate(tag) -> bool:

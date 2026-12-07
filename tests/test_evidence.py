@@ -178,3 +178,16 @@ def test_catalog_includes_ics_techniques_and_works_without_them(cfg):
     cfg.attack_cache.with_name("ics-attack.json").unlink()
     cfg.ics_attack_url = None
     assert load_catalog(cfg) == {"T1082": "System Information Discovery"}
+
+
+def test_wordpress_related_post_grid_is_not_article_text(cfg):
+    # Microsoft's blog ends posts with a WordPress query loop of teaser cards for other posts.
+    page = ('<main class="wp-block-group"><h1>Supply chain RAT</h1>'
+            '<p>The fictional analyst reviewed a system inventory during the supply chain intrusion.</p>'
+            '<div class="wp-block-query alignwide"><ul class="wp-block-post-template"><li class="wp-block-post">'
+            '<article class="card-block"><div class="card-block__excerpt">ARTEX has been abused by threat actors '
+            'like Onyx Sleet.</div></article></li></ul></div></main>').encode()
+    cfg.group_name, cfg.aliases = "Lazarus Group", ["Onyx Sleet"]
+    cfg.sources = [Source(name="Publisher", url=URL, kind="article")]
+    articles, rows = collect(cfg, FakeReader({URL: page}), Seen(), DATE)
+    assert not articles and rows[0].collected == 1
