@@ -14,6 +14,7 @@ jobs:
       - name: Run historical collection
         shell: python
         env:
+          PYTHONPATH: .
           GEMINI_API_KEY: ${{ secrets.SHUSH }}
         run: |
           from datetime import UTC, datetime
