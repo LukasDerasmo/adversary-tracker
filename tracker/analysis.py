@@ -138,8 +138,7 @@ def record_rejection(url: str, schema: str, attempt: int, reason: str, raw: str)
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a", encoding="utf-8") as log_file:
         log_file.write(json.dumps({"url": url, "schema": schema, "attempt": attempt + 1,
-                                   "reason": reason[:2000], "response": raw[:20000]}) + "
-")
+                                   "reason": reason[:2000], "response": raw[:20000]}) + "\n")
 
 
 def structured(ask: Ask, schema: type[T], instruction: str, data: Any, url: str, issue: Issue,
