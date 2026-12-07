@@ -61,6 +61,10 @@ def offline(monkeypatch):
 @pytest.fixture
 def cfg(tmp_path):
     result = read_config(Path(__file__).resolve().parents[1] / "config.yaml")
+    # The dashboard edits these terms in config.yaml; pin the ones the fixtures mention
+    # so tests don't break whenever someone tracks a different group.
+    result.group_name = "Volt Typhoon"
+    result.aliases = ["Volt Typhoon", "DEV-0391", "UNC3236"]
     result.database = tmp_path / "data/tracker.db"
     result.draft_directory = tmp_path / "reports/drafts"
     result.attack_cache = tmp_path / "attack.json"
