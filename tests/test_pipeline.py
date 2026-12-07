@@ -129,4 +129,7 @@ def test_workflow_triggers():
     path = Path(__file__).resolve().parents[1] / ".github/workflows/weekly.yml"
     workflow = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
     assert workflow["on"]["schedule"] == [{"cron": "0 13 * * 1"}]
-    assert "workflow_dispatch" in workflow["on"]
+    rerun = workflow["on"]["workflow_dispatch"]["inputs"]["force_rerun"]
+    assert rerun["type"] == "boolean"
+    assert rerun["default"] == "false"
+    assert workflow["concurrency"] == {"group": "tracker-weekly", "cancel-in-progress": "false"}

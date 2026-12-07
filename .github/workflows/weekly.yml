@@ -4,6 +4,10 @@ on:
     - cron: '0 13 * * 1'
   workflow_dispatch:
     inputs:
+      force_rerun:
+        description: Mark this run as an explicit rerun. Same-day drafts are replaced by default.
+        type: boolean
+        default: false
       verify_model:
         description: Verify Gemini with a fictional passage and a cited roll-up
         type: boolean
@@ -42,8 +46,7 @@ jobs:
           cache: pip
       - run: python -m pip install -r requirements.txt
       - run: python -m pytest -q
-      - name: Choose draft branch and recover an interrupted PR
-        id: draft
+      - name: Choose draft branch
         shell: bash
         run: |
           set -euo pipefail
@@ -60,43 +63,41 @@ jobs:
           print(f"DRAFT={cfg.draft_directory.as_posix()}/{today}-{slug(cfg.group_name)}.md")
           print(f"CACHE={cfg.attack_cache.as_posix()}")
           PY
-      - name: Find prior draft history
-        id: history
+      - name: Replace any same-day draft and use default branch history
         shell: bash
+        env:
+          FORCE_RERUN: ${{ inputs.force_rerun }}
         run: |
           set -euo pipefail
-          # An open or merged draft means today's work is done. A closed, unmerged draft was
-          # discarded on purpose (delete its branch too), so collect again.
-          current=$(gh pr list --head "$BRANCH" --state all --json url,state \
-            --jq '[.[] | select(.state != "CLOSED")][0].url // empty')
-          if [[ -n "$current" ]]; then
-            echo "Existing draft: $current" >> "$GITHUB_STEP_SUMMARY"
-            echo "done=true" >> "$GITHUB_OUTPUT"
-            exit 0
+          git fetch origin "$DEFAULT_BRANCH"
+          prior_branch=$(git ls-remote --heads origin "refs/heads/$BRANCH")
+          if [[ "$FORCE_RERUN" == true ]]; then
+            echo "Explicit rerun requested." >> "$GITHUB_STEP_SUMMARY"
           fi
-          prior=$(gh pr list --state open --limit 500 --json headRefName,isCrossRepository,createdAt \
-            --jq '[.[] | select(.isCrossRepository == false and (.headRefName | startswith("tracker/weekly-")))] | sort_by(.createdAt) | last | .headRefName // empty')
-          base=${prior:-$DEFAULT_BRANCH}
-          echo "BASE=$base" >> "$GITHUB_ENV"
-          if git show-ref --verify --quiet "refs/remotes/origin/$BRANCH"; then
-            gh pr create --head "$BRANCH" --base "$base" --title "Weekly draft: $GROUP $DAY" \
-              --body "Review the draft and complete the analyst sections." >> "$GITHUB_STEP_SUMMARY"
-            echo "done=true" >> "$GITHUB_OUTPUT"
-            exit 0
+          open_prs=$(gh pr list --head "$BRANCH" --state open --json number,isCrossRepository \
+            --jq '.[] | select(.isCrossRepository == false) | .number')
+          if [[ -n "$open_prs" ]]; then
+            while IFS= read -r number; do
+              gh pr close "$number"
+              echo "Closed previous draft #$number without merging." >> "$GITHUB_STEP_SUMMARY"
+            done <<< "$open_prs"
           fi
-          git worktree add -b "$BRANCH" "$RUNNER_TEMP/weekly" "origin/$base"
+          if [[ -n "$prior_branch" ]]; then
+            read -r prior_sha _ <<< "$prior_branch"
+            git push --force-with-lease="refs/heads/$BRANCH:$prior_sha" origin --delete "$BRANCH"
+            echo "Deleted previous draft branch $BRANCH." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          git worktree add -b "$BRANCH" "$RUNNER_TEMP/weekly" "origin/$DEFAULT_BRANCH"
           if [[ -f "$RUNNER_TEMP/weekly/$DB" ]]; then
             mkdir -p "$(dirname "$DB")"
             cp "$RUNNER_TEMP/weekly/$DB" "$DB"
           fi
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: steps.history.outputs.done != 'true'
         with:
           path: ${{ env.CACHE }}
           key: enterprise-attack-${{ runner.os }}-${{ env.DAY }}
           restore-keys: enterprise-attack-${{ runner.os }}-
       - name: Collect reporting and prepare the draft
-        if: steps.history.outputs.done != 'true'
         env:
           BRAVE_SEARCH_API_KEY: ${{ secrets.BRAVE_SEARCH_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.SHUSH }}
@@ -108,7 +109,6 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.SHUSH }}
         run: python -m tracker.check_gemini
       - name: Commit draft and database and open a pull request
-        if: steps.history.outputs.done != 'true'
         shell: bash
         env:
           LOOKBACK: ${{ inputs.lookback_days }}
@@ -124,5 +124,5 @@ jobs:
           window=""
           if [[ -n "${LOOKBACK:-}" ]]; then window=" Backfill: this draft covers the last $LOOKBACK days, not one week."; fi
           git push origin "HEAD:refs/heads/$BRANCH"
-          gh pr create --head "$BRANCH" --base "$BASE" --title "Weekly draft: $GROUP $DAY" \
+          gh pr create --head "$BRANCH" --base "$DEFAULT_BRANCH" --title "Weekly draft: $GROUP $DAY" \
             --body "Review the source links, finish the analyst sections, and merge to keep the collection history.$window" >> "$GITHUB_STEP_SUMMARY"
