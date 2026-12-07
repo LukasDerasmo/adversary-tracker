@@ -1,5 +1,5 @@
-group_name: "Lazarus Group"
-aliases: ["Lazarus", "Labyrinth Chollima", "Diamond Sleet", "Nickel Academy", "Guardians of Peace", "G0032", "Hidden Cobra", "Operation Dream Job", "ZINC"]
+group_name: "n0n"
+aliases: ["N0N", "n0n Ransomware Group", "An0nyByte", "n0n4m35s", "N0nam3", "OWN3R_AN0NYM0US", "An0nyuncle"]
 model: gemini-3.5-flash-lite
 max_articles_per_run: 25
 max_chars_per_article: 20000
