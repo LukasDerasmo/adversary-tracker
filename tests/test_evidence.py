@@ -198,7 +198,10 @@ def test_linked_group_name_keeps_page_spacing_for_any_actor(cfg):
     assert result.summary == sentences and [t.id for t in result.techniques] == ["T1082"]
     assert result.techniques[0].quote == sentences[1] and result.cluster == "Lazarus Group" and not issues
     # An evergreen page is not about the group, whatever the role.
-    data["kind"] = "evergreen profile, explainer, how-to, list or product page"
+    data["kind"] = "evergreen profile, explainer, how-to, list of past incidents or product page"
+    assert not analyze(article, cfg, lambda *_: json.dumps(data), technique_index(BUNDLE), lambda *x: None).about_group
+    # Fallout from an earlier attack (a victim reopening, a regulator's review) is not the group's activity.
+    data["kind"], data["role"] = "reporting or analysis of something recent", "others' response to an earlier attack by the group"
     assert not analyze(article, cfg, lambda *_: json.dumps(data), technique_index(BUNDLE), lambda *x: None).about_group
 
 

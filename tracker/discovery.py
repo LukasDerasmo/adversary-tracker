@@ -41,12 +41,16 @@ BLOCKED_HOSTS = {"wikipedia.org", "wikimedia.org", "youtube.com", "youtu.be", "x
                  "reddit.com", "facebook.com", "instagram.com", "tiktok.com", "linkedin.com",
                  "steampowered.com", "epicgames.com", "imdb.com", "fandom.com", "britannica.com",
                  "boardgamegeek.com", "opencritic.com", "amazon.com", "ebay.com", "pinterest.com"}
+# Headline aggregators: their item pages restate another outlet's article (often as an AI summary)
+# with no reporting of their own; the original is the source worth reading.
+AGGREGATOR_HOSTS = {"zerohour.day", "news.google.com", "flipboard.com", "ground.news", "newsnow.co.uk",
+                    "techmeme.com", "allsides.com", "feedly.com", "inoreader.com", "newsbreak.com"}
 
 
 def blocked(host: str) -> bool:
     host = host.lower().rstrip(".")
     return (host.endswith(".wiki") or "wiki" in host.split(".")[0]
-            or any(host == b or host.endswith("." + b) for b in BLOCKED_HOSTS))
+            or any(host == b or host.endswith("." + b) for b in BLOCKED_HOSTS | AGGREGATOR_HOSTS))
 
 
 MITRE_ID = re.compile(r"G\d{4}", re.I)

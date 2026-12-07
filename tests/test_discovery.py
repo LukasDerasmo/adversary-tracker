@@ -93,7 +93,8 @@ def test_queries_are_quoted_and_skip_ambiguous_names(cfg):
 
 @pytest.mark.parametrize("host,expected", [
     ("en.wikipedia.org", True), ("www.youtube.com", True), ("cronoslazaruswiki.wiki", True),
-    ("stardewvalleywiki.com", True), ("store.steampowered.com", True),
+    ("stardewvalleywiki.com", True), ("store.steampowered.com", True), ("zerohour.day", True),
+    ("news.google.com", True),
     ("unit42.paloaltonetworks.com", False), ("thehackernews.com", False), ("securelist.com", False)])
 def test_blocked_hosts(host, expected):
     assert discovery.blocked(host) is expected

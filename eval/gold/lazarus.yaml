@@ -143,6 +143,9 @@ labels:
   - {url: "https://www.kucoin.com/news/flash/north-korean-hackers-show-office-worker-patterns-active-tuesday-to-friday", relevant: true, note: "BitOK analysis of TraderTraitor laundering timing"}
   - {url: "https://filigran.io/blog/tracing-the-binance-heist-with-the-opencti-investigation-graph", relevant: true, note: "investigation of TraderTraitor infrastructure in the Binance heist"}
   - {url: "https://www.koreatimes.co.kr/opinion/20261207/kim-jong-un-is-counting-on-us-not-to-flinch", relevant: true, note: "op-ed centered on TraderTraitor's thefts (commentary counts, as in the Volt Typhoon gold)"}
+  # Run 47940218790: weekly roundup whose Lazarus item is court orders served on the wallets holding
+  # the stolen funds (ADGM orders 11-18, served 12-01) and the DOJ forfeiture claim (11-23).
+  - {url: "https://www.bankinfosecurity.com/cryptohack-roundup-apechain-pauses-after-99m-theft-a-33596", relevant: true, note: "court orders and forfeiture against the stolen Binance funds"}
   # Business fallout; the group is background:
   - {url: "https://cryptonews.net/news/security/33862807/", relevant: false, note: "Abu Dhabi FSRA reviews Binance governance"}
   - {url: "https://tyriantrade.com/social/home/post/eacea1c3-e49c-4873-a38c-372cd666e04c", relevant: false, note: "repost of the FSRA review story"}

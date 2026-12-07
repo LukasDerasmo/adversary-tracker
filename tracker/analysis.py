@@ -57,10 +57,11 @@ class TechniquePick(Output):
     sentence: int = Field(description="Number of the source sentence that describes the technique")
 
 
-ROLES = {"main actor": True, "one of several actors in the reported event": True,
+AFTERMATH = "others' response to an earlier attack by the group"
+EVERGREEN = "evergreen profile, explainer, how-to, list of past incidents or product page"
+ROLES = {"main actor": True, "one of several actors in the reported event": True, AFTERMATH: False,
          "background or example only": False, "unrelated use of the name": False}
-KINDS = {"reporting or analysis of something recent": True,
-         "evergreen profile, explainer, how-to, list or product page": False}
+KINDS = {"reporting or analysis of something recent": True, EVERGREEN: False}
 
 
 class Selection(Output):
@@ -68,19 +69,20 @@ class Selection(Output):
     # attribution sentence about a past attack doesn't decide relevance for an article about its fallout.
     event: int = Field(description="Number of the sentence stating the main new thing this article reports, "
                                    "the reason it was published")
-    kind: Literal["reporting or analysis of something recent",
-                  "evergreen profile, explainer, how-to, list or product page"] = Field(description=(
+    kind: Literal["reporting or analysis of something recent", EVERGREEN] = Field(description=(
         "What the page is. Recent reporting includes news, research, government actions, interviews and "
         "commentary about recent events. Evergreen pages are group profiles, 'what is' explainers, detection "
         "how-tos, multi-year lists of incidents, and product or comparison pages, even when recently dated."))
-    role: Literal["main actor", "one of several actors in the reported event", "background or example only",
-                  "unrelated use of the name"] = Field(description=(
+    role: Literal["main actor", "one of several actors in the reported event", AFTERMATH,
+                  "background or example only", "unrelated use of the name"] = Field(description=(
         "The group's role in the main event (the 'event' sentence). 'main actor': the event is the group's "
-        "own activity, tools, infrastructure or stolen funds, or an action taken against it (charges, seizures, "
-        "sanctions, tracing). 'one of several actors in the reported event': the reported research or event "
-        "names the group as a participant. 'background or example only': the group appears as history, "
-        "context, an example, an item in a list, or as the cause of fallout the article is really about "
-        "(a victim's business, regulatory or market consequences). 'unrelated use of the name': another meaning."))
+        "own activity, tools, infrastructure or stolen funds, or an action taken against it or its funds "
+        "(charges, seizures, sanctions, tracing, court orders). 'one of several actors in the reported event': "
+        "the reported research or event names the group as a participant. '" + AFTERMATH + "': the event is "
+        "what a victim, company, regulator or market did after an attack the group carried out earlier "
+        "(reopening, compensation, governance reviews, prices, lawsuits between victims). 'background or "
+        "example only': the group appears as history, context, an example or an item in a list. "
+        "'unrelated use of the name': another meaning."))
     reason: int = Field(description="Number of the sentence that best shows the group's role; 0 if none")
     cluster: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] = Field(
         description="The name the article itself uses for the actor or activity cluster, copied exactly; empty if none")
