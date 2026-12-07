@@ -1,5 +1,5 @@
-group_name: "BYOD"
-aliases: ["byodrw"]
+group_name: "CyberAv3ngers"
+aliases: ["Cyber Av3ngers", "Cyber-Av3ngers", "Cyber Avengers", "CyberAvengers", "Av3ngers", "TGR-STA-1128", "Storm-0784", "BAUXITE", "Hydro Kitten", "UNC5691", "G1027", "Shahid Kaveh Group", "Shahid Kaveh", "Soldiers of Solomon", "Soldiers of Soloman", "Mr. Soul", "Cyber Isnaad Front"]
 model: gemini-3.5-flash-lite
 max_articles_per_run: 25
 max_chars_per_article: 20000
