@@ -11,6 +11,7 @@ import feedparser
 from bs4 import BeautifulSoup
 from soupsieve import SelectorSyntaxError
 
+from . import discovery
 from .config import Config, Source
 from .http import FetchError, Reader, allowed_url
 
@@ -231,14 +232,23 @@ def collect(cfg: Config, reader: Reader, seen: Seen, now: datetime) -> tuple[lis
     kept: list[Article] = []
     coverage: list[Coverage] = []
     visited: set[str] = set()
-    for source in cfg.sources:
-        row = Coverage(source.name)
+    for configured in [*cfg.sources, None]:
+        row = Coverage(configured.name if configured else discovery.NAME)
         coverage.append(row)
         try:
-            items = entries(source, reader)
+            if configured:
+                items = entries(configured, reader)
+            else:
+                hits, errors = discovery.discover(cfg)
+                row.errors.extend(errors)
+                items = [Entry(url) for url in hits]  # Search titles are not publisher evidence.
             row.listed = len(items)
             for item in items:
                 try:
+                    source = configured
+                    if source is None:
+                        host = discovery.public_host(item.url)
+                        source = Source(name=discovery.NAME, url=f"https://{host}", kind="article")
                     if not allowed_url(item.url, source.hosts):
                         raise FetchError("link outside configured publisher hosts")
                     key = url_key(item.url)
@@ -277,13 +287,13 @@ def collect(cfg: Config, reader: Reader, seen: Seen, now: datetime) -> tuple[lis
                         continue
                     kept.append(article)
                     log.info("MATCH %s | %s | %s", source.name, ", ".join(article.aliases), article.url)
-                except (FetchError, ValueError, SelectorSyntaxError) as exc:
+                except (FetchError, ValueError, OSError, SelectorSyntaxError) as exc:
                     row.errors.append(f"{item.url} — {exc}")
         except (FetchError, ValueError, TypeError, SelectorSyntaxError) as exc:
             row.errors.append(str(exc))
         log.info("%s | %s | listed=%d read=%d outside-window=%d duplicates=%d matched=%d over-limit=%d",
-                 source.name, "partial/failed" if row.errors else "OK",
+                 row.source, "partial/failed" if row.errors else "OK",
                  row.listed, row.collected, row.old, row.duplicates, row.matched, row.deferred)
         for error in row.errors:
-            log.warning("%s | %s", source.name, error)
+            log.warning("%s | %s", row.source, error)
     return kept, coverage
