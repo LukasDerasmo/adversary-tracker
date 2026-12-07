@@ -1,5 +1,5 @@
-group_name: "CyberAv3ngers"
-aliases: ["Cyber Av3ngers", "Cyber-Av3ngers", "Cyber Avengers", "CyberAvengers", "Av3ngers", "TGR-STA-1128", "Storm-0784", "BAUXITE", "Hydro Kitten", "UNC5691", "G1027", "Shahid Kaveh Group", "Shahid Kaveh", "Soldiers of Solomon", "Soldiers of Soloman", "Mr. Soul", "Cyber Isnaad Front"]
+group_name: "Lazarus Group"
+aliases: ["Lazarus", "Hidden Cobra", "Diamond Sleet", "ZINC", "Labyrinth Chollima", "Nickel Academy", "TEMP.Hermit", "Selective Pisces", "G0032", "Guardians of Peace", "Whois Hacking Team", "Operation Dream Job", "BlueNoroff", "APT38", "Sapphire Sleet", "Stardust Chollima", "TA444", "Copernicium", "G0082", "Andariel", "APT45", "Onyx Sleet", "Silent Chollima", "Stonefly", "Plutonium", "G0138", "TraderTraitor", "Jade Sleet", "UNC4899", "Slow Pisces"]
 model: gemini-3.5-flash-lite
 max_articles_per_run: 25
 max_chars_per_article: 20000
