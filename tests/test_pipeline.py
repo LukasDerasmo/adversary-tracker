@@ -141,13 +141,44 @@ def test_workflow_triggers():
     assert workflow["concurrency"] == {"group": "tracker-weekly", "cancel-in-progress": "false"}
 
 
-def test_relevance_gate_drops_articles_not_about_the_group(cfg, reader):
+def test_relevance_gate_applies_to_learned_term_and_search_matches(cfg, reader, monkeypatch):
     from conftest import article_json
+    from tracker import terms
     from tracker.collect import funnel_events
     def ask(system, payload, schema=None):
         return json.dumps(dict(article_json(), role="background or example only", reason=2))
+    # A configured publisher naming an alias is kept; the model's role is recorded, not used as a gate.
+    run(cfg, reader=reader, ask=ask, now=DATE)
+    with closing(connect(cfg.database, True)) as db:
+        assert db.execute("SELECT COUNT(*) FROM articles").fetchone()[0] == 1
+    # The same text reached only through a learned term must pass the gate, and doesn't.
+    cfg.database = cfg.database.with_name("other.db")
+    cfg.aliases = ["Not In The Text"]
+    cfg.group_name = "Absent Group"
+    monkeypatch.setattr(terms, "from_cache", lambda path, names: {"fictional analyst": "test provenance"})
     path = run(cfg, reader=reader, ask=ask, now=DATE)
     assert any(e["stage"] == "relevance-gate" and e["reason"] == SENTENCES[1] for e in funnel_events)
     with closing(connect(cfg.database, True)) as db:
         assert db.execute("SELECT COUNT(*) FROM articles").fetchone()[0] == 0
+        assert db.execute("SELECT provenance FROM terms WHERE term='fictional analyst'").fetchone()[0] == "test provenance"
     assert "Quiet this week" in path.read_text(encoding="utf-8")
+
+
+def test_parallel_analysis_counts_calls_and_rejections(cfg):
+    from conftest import fake_ask
+    from tracker.config import Source
+    second = URL + "/second"
+    cfg.sources = [Source(name="Training publisher", url=URL, kind="article"),
+                   Source(name="Second publisher", url=second, kind="article")]
+    page = HTML.replace(b"Training fixture", b"Second fixture")
+    first_try = {"Second fixture": True}
+    def ask(system, payload, schema=None):
+        data = json.loads(payload)
+        if data.get("title") == "Second fixture" and first_try.pop("Second fixture", False):
+            return "{}"  # one invalid response, then a valid one
+        return fake_ask(system, payload, schema)
+    run(cfg, reader=FakeReader({URL: HTML, second: page}), ask=ask, now=DATE)
+    with closing(connect(cfg.database, True)) as db:
+        # 2 articles (one retried) + 1 grouping call = 4 calls; flagged: the invalid response and
+        # one dropped technique ID per article.
+        assert db.execute("SELECT attempts, flagged_calls, kept FROM runs").fetchone()[:] == (4, 3, 2)

@@ -46,7 +46,7 @@ def main() -> int:
     commands.add_parser("report").add_argument("--date", type=date.fromisoformat, required=True)
     commands.add_parser("stats")
     args = parser.parse_args()
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
     for library in ("httpx", "httpx2", "httpcore", "httpcore2", "google_genai", "google.genai", "urllib3"):
         logging.getLogger(library).setLevel(logging.CRITICAL)
     try:

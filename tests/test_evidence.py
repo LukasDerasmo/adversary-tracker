@@ -190,16 +190,16 @@ def test_linked_group_name_keeps_page_spacing_for_any_actor(cfg):
     sentences = ["North Korea's fictional unit (aka Lazarus Group, tracked here for training) used a loader.",
                  "The fictional analyst reviewed a system inventory.",
                  'The training team recorded "observations" in a worksheet.']
-    data = {"role": "main actor", "reason": 1, "cluster": "Lazarus Group", "summary": [1, 2, 3], "sectors": [],
-            "countries": [{"value": "North Korea", "sentence": 1}],
-            "activity": [{"value": "the training team", "sentence": 3}, {"value": "invented", "sentence": 3}],
-            "techniques": [{"id": "T1082", "sentence": 2}]}
+    data = {"kind": "reporting or analysis of something recent", "role": "main actor", "reason": 1,
+            "cluster": "Lazarus Group", "summary": [1, 2, 3], "techniques": [{"id": "T1082", "sentence": 2}]}
     issues = []
     result = analyze(article, cfg, lambda *_: json.dumps(data), technique_index(BUNDLE), lambda *x: issues.append(x))
-    # Stored quotes are the source's sentences (typography normalized); only the unsupported value goes.
+    # Stored quotes are the source's sentences (typography normalized).
     assert result.summary == sentences and [t.id for t in result.techniques] == ["T1082"]
-    assert result.countries[0].quote == sentences[0] and [d.value for d in result.activity] == ["the training team"]
-    assert issues == [("unsupported_detail", URL, "activity: invented")]
+    assert result.techniques[0].quote == sentences[1] and result.cluster == "Lazarus Group" and not issues
+    # An evergreen page is not about the group, whatever the role.
+    data["kind"] = "evergreen profile, explainer, how-to, list or product page"
+    assert not analyze(article, cfg, lambda *_: json.dumps(data), technique_index(BUNDLE), lambda *x: None).about_group
 
 
 def test_retry_prompt_names_the_rejected_selection(cfg):
@@ -410,3 +410,12 @@ def test_story_grouping_outage_lists_articles_separately():
         raise RuntimeError("Gemini API returned HTTP 503.")
     stories, grouped = rollup(down, ARTICLES, lambda *x: None)
     assert not grouped and [s["urls"] for s in stories] == [[URL], [URL + "/2"]]
+
+
+def test_attack_terms_across_the_groups_own_entries():
+    from tracker.terms import attack_terms
+    # SharedRAT is used by Volt Typhoon and Other Group. When the aliases cover both entries
+    # (as Lazarus aliases cover Lazarus Group, APT38 and Andariel), it is still the group's own.
+    found = attack_terms(attack_bundle(), ["Volt Typhoon", "Other Group"])
+    assert "SharedRAT" in found and found["SharedRAT"].endswith("used only by Other Group, Volt Typhoon")
+    assert found["VersaMem"].endswith("used only by Volt Typhoon")

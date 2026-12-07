@@ -51,12 +51,6 @@ class Analysis(Output):
 
 # What the model returns. It cites numbered source sentences instead of retyping them, so a
 # correct selection can't fail verification because of one changed character.
-class Pick(Output):
-    value: Short = Field(description="1-8 words copied exactly from the cited sentence, same spelling and word "
-                                     "form (e.g. 'North Korea's' not 'North Korean')")
-    sentence: int = Field(description="Number of the source sentence containing the value")
-
-
 class TechniquePick(Output):
     id: Short = Field(description="Enterprise or ICS ATT&CK technique ID, e.g. T1566.001")
     sentence: int = Field(description="Number of the source sentence that describes the technique")
@@ -64,24 +58,29 @@ class TechniquePick(Output):
 
 ROLES = {"main actor": True, "one of several actors in the reported event": True,
          "background or example only": False, "unrelated use of the name": False}
+KINDS = {"reporting or analysis of something recent": True,
+         "evergreen profile, explainer, how-to, list or product page": False}
 
 
 class Selection(Output):
+    kind: Literal["reporting or analysis of something recent",
+                  "evergreen profile, explainer, how-to, list or product page"] = Field(description=(
+        "What the page is. Recent reporting includes news, research, government actions, interviews and "
+        "commentary about recent events. Evergreen pages are group profiles, 'what is' explainers, detection "
+        "how-tos, multi-year lists of incidents, and product or comparison pages, even when recently dated."))
     role: Literal["main actor", "one of several actors in the reported event", "background or example only",
                   "unrelated use of the name"] = Field(description=(
         "The group's role in what this article newly reports. 'main actor': the article is about the group's "
-        "activity, tools, infrastructure, or actions taken against it (charges, seizures, sanctions). 'one of "
-        "several actors in the reported event': the reported research or event names the group as a participant. "
-        "'background or example only': the group appears as history, context, an item in a list or roundup of "
-        "many incidents, or an example in an explainer or profile. 'unrelated use of the name': another meaning."))
-    reason: int = Field(description="Number of the sentence that best shows how the article concerns the group; 0 if none")
+        "own activity, tools, infrastructure or stolen funds, or actions taken against it (charges, seizures, "
+        "sanctions, tracing). 'one of several actors in the reported event': the reported research or event "
+        "names the group as a participant. 'background or example only': the group appears as history, "
+        "context, an example, an item in a list, or as the cause of fallout the article is really about "
+        "(a victim's business, regulatory or market consequences). 'unrelated use of the name': another meaning."))
+    reason: int = Field(description="Number of the sentence that best shows the group's role; 0 if none")
     cluster: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] = Field(
         description="The name the article itself uses for the actor or activity cluster, copied exactly; empty if none")
     summary: list[int] = Field(min_length=1, max_length=5,
                                description="Numbers of 3-5 distinct sentences that best summarize the article's new information")
-    sectors: list[Pick] = Field(max_length=20)
-    countries: list[Pick] = Field(max_length=40)
-    activity: list[Pick] = Field(max_length=20)
     techniques: list[TechniquePick] = Field(max_length=30)
 
 
@@ -293,11 +292,11 @@ def analyze(article: Article, cfg: Config, ask: Ask, catalog: dict[str, str], is
                              f"got {result.summary}")
 
     result = structured(ask, Selection, "Source text is split into numbered sentences. Cite sentences by number; "
-                        "never retype them. Decide the group's role in what the article newly reports (any alias counts). "
+                        "never retype them. Say what kind of page this is and the group's role in what it newly reports "
+                        "(any alias counts). "
                         "Pick 3-5 distinct sentences that summarize the article's new information, keeping "
-                        "attribution and uncertainty. For sectors, countries and activity, copy 1-8 words exactly "
-                        "from a sentence and give that sentence's number. Suggest applicable Enterprise or ICS ATT&CK "
-                        "technique IDs with the number of the sentence describing each. Use empty lists where unknown.",
+                        "attribution and uncertainty. Suggest applicable Enterprise or ICS ATT&CK "
+                        "technique IDs with the number of the sentence describing each. Use an empty list where none apply.",
                         {"group": cfg.group_name, "aliases": cfg.aliases, "title": article.title,
                          "sentences": [{"n": n, "text": t} for n, t in enumerate(numbered, 1)]},
                         article.url, issue, check)
@@ -309,15 +308,6 @@ def analyze(article: Article, cfg: Config, ask: Ask, catalog: dict[str, str], is
             summary.append(cited(n))
         else:
             issue("unsupported_summary", article.url, f"sentence number {n}")
-    details = {}
-    for field in ("sectors", "countries", "activity"):
-        details[field] = []
-        for pick in getattr(result, field):
-            quote = cited(pick.sentence)
-            if quote and canon(pick.value).casefold() in quote.casefold():
-                details[field].append(Detail(value=pick.value, quote=quote))
-            else:
-                issue("unsupported_detail", article.url, f"{field}: {pick.value[:80]}")
     techniques: list[Technique] = []
     for pick in result.techniques:
         if pick.id not in catalog:
@@ -333,8 +323,8 @@ def analyze(article: Article, cfg: Config, ask: Ask, catalog: dict[str, str], is
     reason = cited(result.reason) or ""
     if ROLES[result.role] and not reason:
         issue("unsupported_reason", article.url, f"sentence number {result.reason}")
-    return Analysis(summary=summary, techniques=techniques, about_group=ROLES[result.role], cluster=cluster,
-                    reason=reason, **details)
+    return Analysis(summary=summary, sectors=[], countries=[], activity=[], techniques=techniques,
+                    about_group=ROLES[result.role] and KINDS[result.kind], cluster=cluster, reason=reason)
 
 
 def rollup(ask: Ask, articles: list[dict], issue: Issue) -> tuple[list[dict], bool]:

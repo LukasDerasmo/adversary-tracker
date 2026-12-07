@@ -30,20 +30,25 @@ def attack_terms(bundle: dict, names: list[str]) -> dict[str, str]:
     if not groups:
         return {}
     links = [r for r in objects.values() if r["type"] == "relationship"]
-    users = Counter(r["target_ref"] for r in links if r["relationship_type"] == "uses"
-                    and r["source_ref"].startswith("intrusion-set--"))
-    ids = {g["id"] for g in groups}
+    ids = {g["id"]: g["name"] for g in groups}
+    # Who uses each piece of software. The group's aliases can match several ATT&CK entries
+    # (Lazarus Group, APT38, Andariel); software only those entries use is still distinctive.
+    users: dict[str, set[str]] = {}
+    for r in links:
+        if r["relationship_type"] == "uses" and r["source_ref"].startswith("intrusion-set--"):
+            users.setdefault(r["target_ref"], set()).add(r["source_ref"])
     found: dict[str, str] = {}
     for r in links:
         if r["relationship_type"] == "uses" and r["source_ref"] in ids and r["target_ref"] in objects:
             target = objects[r["target_ref"]]
-            if target["type"] == "malware" and users[target["id"]] == 1:
+            if target["type"] == "malware" and users.get(target["id"], set()) <= set(ids):
+                owners = ", ".join(sorted(ids[u] for u in users[target["id"]]))
                 for term in [target["name"], *target.get("x_mitre_aliases", [])]:
-                    found.setdefault(term, f"MITRE ATT&CK {mitre_id(target)}: malware used only by {groups[0]['name']}")
+                    found.setdefault(term, f"MITRE ATT&CK {mitre_id(target)}: malware used only by {owners}")
         elif r["relationship_type"] == "attributed-to" and r["target_ref"] in ids and r["source_ref"] in objects:
             campaign = objects[r["source_ref"]]
             for term in [campaign["name"], *campaign.get("aliases", [])]:
-                found.setdefault(term, f"MITRE ATT&CK {mitre_id(campaign)}: campaign attributed to {groups[0]['name']}")
+                found.setdefault(term, f"MITRE ATT&CK {mitre_id(campaign)}: campaign attributed to {ids[r['target_ref']]}")
     known = wanted
     # Distinctive: multi-word, CamelCase or code names (searchable), or an all-caps malware name
     # of six letters or more (FALLCHILL, BLINDINGCAN). Short or ordinary words would match prose.

@@ -1,4 +1,5 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 import logging
 from contextlib import closing
 from dataclasses import asdict
@@ -62,6 +63,11 @@ def run(cfg: Config, dry: bool = False, *, reader: Reader | None = None, ask: As
                            (source.name, source.url))
             db.execute("INSERT OR IGNORE INTO sources(name,url) VALUES (?,?)", (discovery.NAME, discovery.ENDPOINT))
             sources = {s["name"]: s["id"] for s in db.execute("SELECT id,name FROM sources ORDER BY id")}
+            try:
+                # Load (or refresh) ATT&CK before collecting, so even a first run has learned terms.
+                load_catalog(cfg)
+            except RuntimeError as exc:
+                log.warning("%s Collecting with stored learned terms only.", exc)
             learned = {**terms.from_cache(cfg.attack_cache, names), **terms.stored(db, cfg.group_name)}
             log.info("Learned terms in use: %d", len(learned))
             articles, coverage = collect(cfg, reader, store.seen_articles(db, cfg.group_name), now, learned)
@@ -71,34 +77,66 @@ def run(cfg: Config, dry: bool = False, *, reader: Reader | None = None, ask: As
             calls = 0
             bad_calls: set[int] = set()
 
-            def issue(kind: str, url: str, detail: str) -> None:
-                bad_calls.add(calls)
+            def record(kind: str, url: str, detail: str) -> None:
                 db.execute("INSERT INTO model_errors(run,kind,url,detail) VALUES (?,?,?,?)",
                            (key, kind, url, detail))
                 log.warning("Model output rejected | %s | %s | %s", kind, url, detail)
+
+            def issue(kind: str, url: str, detail: str) -> None:
+                bad_calls.add(calls)
+                record(kind, url, detail)
 
             def counted(system: str, payload: str, schema=None) -> str:
                 nonlocal calls
                 calls += 1
                 return model(system, payload, schema)
 
+            def analyze_one(article):
+                """Runs in a worker thread: model calls only. Issues are written by the main thread."""
+                tally = {"calls": 0, "bad": set(), "issues": []}
+                def ask_counted(system: str, payload: str, schema=None) -> str:
+                    tally["calls"] += 1
+                    return model(system, payload, schema)
+                def note_issue(kind: str, url: str, detail: str) -> None:
+                    tally["bad"].add(tally["calls"])
+                    tally["issues"].append((kind, url, detail))
+                try:
+                    return tally, analyze(article, cfg, ask_counted, catalog, note_issue), None
+                except RuntimeError as exc:
+                    return tally, None, exc
+
             failed = False
             if articles:
                 try:
                     model = ask or gemini(cfg)
                     catalog = load_catalog(cfg)
+                    usable = []
                     for article in articles:
                         if not sentences(article.body[:cfg.max_chars_per_article]):
                             # Nothing a summary could cite, e.g. a page of links or a video embed.
                             problems.append(f"Skipped an article with no complete sentences in its text: {article.url}")
                             note(article.source, article.url, "analysis-failed", "no complete sentences")
-                            continue
-                        result = analyze(article, cfg, counted, catalog, issue)
+                        else:
+                            usable.append(article)
+                    # A few articles at a time: each call waits on the model, not on this machine.
+                    with ThreadPoolExecutor(max_workers=cfg.model_workers) as pool:
+                        outcomes = list(pool.map(analyze_one, usable))
+                    for article, (tally, result, error) in zip(usable, outcomes):
+                        bad_calls.update(calls + n for n in tally["bad"])
+                        calls += tally["calls"]
+                        for item in tally["issues"]:
+                            record(*item)
+                        if error:
+                            raise error
                         if not result:
                             problems.append(f"Skipped an article after two invalid model responses: {article.url}")
                             note(article.source, article.url, "analysis-failed", "two invalid model responses")
                             continue
-                        if not result.about_group:
+                        # Configured publishers are curated security sources and a named alias there has
+                        # held up in every eval. Search hits and learned-term-only matches come from anywhere,
+                        # so they must be recent reporting in which the group is an actor.
+                        gated = article.source == discovery.NAME or not article.aliases
+                        if gated and not result.about_group:
                             note(article.source, article.url, "relevance-gate", result.reason or "not about the group")
                             continue
                         note(article.source, article.url, "kept", f"{len(result.summary)} verified sentences")
