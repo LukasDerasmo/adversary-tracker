@@ -117,6 +117,20 @@ stories:
     note: CYFIRMA's own report (late October) is outside the window; Korean coverage on 2026-11-15 is in it.
 
 # Hand labels for kept articles that are not gold stories (filled in after reading each one).
+  - id: arcticwolf-bluenoroff-six-months-on
+    title: Arctic Wolf Labs on BlueNoroff industrializing its fake-meeting social engineering of Web3 leaders
+    status: confirmed
+    published: 2026-11-12
+    cluster: BlueNoroff
+    # Added after evaluation: the plain LLM search found it (runs 47932312936, 47936807207) and the
+    # tool and this gold list had not. Date from the page's article:published_time.
+    primary: {url: https://arcticwolf.com/resources/blog/still-in-the-meeting-bluenoroff-six-months-on/, publisher: Arctic Wolf, date: 2026-11-12}
+    secondary: []
+    match_any: [["BlueNoroff", "Arctic Wolf"]]
+    facts:
+      - {fact: "BlueNoroff expanded from fake meetings into the everyday workflows of Web3, crypto and venture-capital professionals while keeping a stable compromise mechanism", source: https://arcticwolf.com/resources/blog/still-in-the-meeting-bluenoroff-six-months-on/}
+      - {fact: "Follows Arctic Wolf Labs' April report on BlueNoroff fake Zoom/Teams meetings, ClickFix prompts and AI-generated participants", source: https://arcticwolf.com/resources/blog/still-in-the-meeting-bluenoroff-six-months-on/}
+
 labels:
   # Hand-checked kept articles that map to no gold story, against the stored article text
   # (runs 47927371581 and 47932312936, 2026-12-07). One rule for all of them: relevant only if the

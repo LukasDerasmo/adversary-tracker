@@ -101,7 +101,7 @@ def score(gold: Gold, found: list[dict], start: date, end: date, negatives: list
     pages: dict[str, str | None] = {}
     hit_stories: set[str] = set()
     rows = []
-    relevant = sentences_total = sentences_verbatim = named = 0
+    relevant = sentences_total = sentences_verbatim = named = negatives_cited = 0
     for story in found:
         ids = sorted({g.id for g in gold.stories
                       if any(g.matches(u, "") for u in story["urls"]) or g.matches("", story["text"])})
@@ -109,15 +109,18 @@ def score(gold: Gold, found: list[dict], start: date, end: date, negatives: list
         labels = [gold.labels.get(norm_url(u)) for u in story["urls"]]
         stated = date.fromisoformat(story["date"]) if story["date"] else None
         in_window = stated is None or start <= stated <= end
-        negative = any(p.search(u) for u in story["urls"] for p in negatives)
-        if ids and in_window and not negative:
+        # A story is judged on what it reports; a weak source it also cites (Wikipedia) is counted
+        # separately, the way the tool's kept articles are judged one by one.
+        cites_negative = [u for u in story["urls"] if any(p.search(u) for p in negatives)]
+        negative = bool(cites_negative) and len(cites_negative) == len(story["urls"])
+        if ids and in_window:
             verdict, ok = "gold: " + ", ".join(ids), True
         elif any(l and l.get("relevant") for l in labels) and in_window and not negative:
             verdict, ok = "relevant (labeled)", True
         elif not in_window:
             verdict, ok = f"outside the window ({stated})", False
         elif negative:
-            verdict, ok = "cites a negative", False
+            verdict, ok = "cites only negatives", False
         else:
             verdict, ok = "UNLABELED (counted as not relevant until reviewed)", False
         relevant += ok
@@ -131,13 +134,15 @@ def score(gold: Gold, found: list[dict], start: date, end: date, negatives: list
         verbatim = sum(1 for s in claims if any(" ".join(canon(s).split()) in t for t in texts))
         sentences_total += len(claims)
         sentences_verbatim += verbatim
+        negatives_cited += len(cites_negative)
         rows.append({**story, "verdict": verdict, "relevant": ok, "source_names_group": names_group,
                      "sentences": len(claims), "verbatim": verbatim,
                      "sources_readable": f"{len(texts)}/{len(story['urls'])}"})
     return {"recall": len(hit_stories) / len(gold.stories) if gold.stories else 0.0,
             "found": sorted(hit_stories), "precision": relevant / len(found) if found else 0.0,
             "stories": len(found), "relevant": relevant, "named": named,
-            "sentences": sentences_total, "verbatim": sentences_verbatim, "rows": rows}
+            "sentences": sentences_total, "verbatim": sentences_verbatim, "negatives_cited": negatives_cited,
+            "rows": rows}
 
 
 def compare(gold: Gold, tool: dict, runs: list[tuple[Answer, dict]], model: str) -> str:
@@ -157,6 +162,9 @@ def compare(gold: Gold, tool: dict, runs: list[tuple[Answer, dict]], model: str)
            "| Items whose cited source names the group | 100% (enforced) | "
            + pct(sum(r["named"] for _, r in runs), sum(r["stories"] for _, r in runs)) + " | "
            + ", ".join(pct(r["named"], r["stories"]) for _, r in runs) + " |",
+           f"| Negative sources cited (Wikipedia, profiles) | {tool.get('negatives', 0)} kept | "
+           + str(sum(r["negatives_cited"] for _, r in runs)) + " cited | "
+           + ", ".join(str(r["negatives_cited"]) for _, r in runs) + " |",
            f"| Validated ATT&CK IDs and IOCs | yes | no | |", ""]
     for n, (answer, result) in enumerate(runs, 1):
         missed = [s.id for s in gold.stories if s.id not in result["found"]]

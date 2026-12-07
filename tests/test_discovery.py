@@ -207,3 +207,18 @@ def test_search_hits_are_not_read_past_the_article_limit(cfg, monkeypatch):
     cfg.aliases = ["Andariel", "Jade Sleet"]
     articles, rows = collect(cfg, reader, Seen(), DATE)
     assert len(articles) == 1 and reader.visited == urls[:1] and rows[-1].unread == 2
+
+
+def test_search_hit_on_a_page_builder_site_without_article_or_main(cfg, monkeypatch):
+    # Arctic Wolf's BlueNoroff post (2026-11-12) is in Elementor <div>s; it failed as "could not
+    # identify article text" in every eval run until search hits fell back to the densest block.
+    url = "https://publisher.org/story"
+    cfg.brave_max_searches = 1
+    setup_api(monkeypatch, [response(200, [{"url": url}])])
+    monkeypatch.setattr(discovery, "public_host", lambda u: "publisher.org")
+    para = "<p>BlueNoroff and Sapphire Sleet changed their fake meeting lures to target venture capital staff with malware in a North Korean intrusion campaign.</p>"
+    html = ('<html><head><title>Still in the meeting</title><meta property="article:published_time" content="2026-12-05T08:00:00+00:00"></head><body>'
+            '<div class="nav"><p>Home</p></div><div class="elementor-widget-container">' + para * 6 + "</div></body></html>")
+    cfg.aliases = ["BlueNoroff", "Sapphire Sleet"]
+    (article,), _ = collect(cfg, FakeReader({url: html.encode()}), Seen(), DATE)
+    assert "fake meeting lures" in article.body and "Home" not in article.body
