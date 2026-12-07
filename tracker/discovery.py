@@ -54,6 +54,19 @@ CODE_NAME = re.compile(r"[A-Za-z]+-?\d+")  # APT38, TA444, UNC4899, DEV-0391
 CAMEL = re.compile(r"[A-Z][a-z]+[A-Z]\w*")  # BlueNoroff, TraderTraitor
 
 
+def sibling_hosts(host: str) -> list[str]:
+    """The bare and www. forms of a search hit's host. Publishers redirect between them, robots.txt
+    included, and a redirect to a host the reader wasn't given counts as leaving the site."""
+    bare = host.removeprefix("www.")
+    found = []
+    for name in sorted({bare, "www." + bare} - {host}):
+        try:
+            found.append(public_host(f"https://{name}/"))
+        except (ValueError, OSError):
+            pass
+    return found
+
+
 def searchable(term: str) -> bool:
     """Names distinctive enough to search on their own. A bare dictionary word ("Lazarus",
     "Plutonium", "Stonefly") returns Bible pages, chemistry and video games, and a MITRE group ID

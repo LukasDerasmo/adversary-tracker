@@ -298,7 +298,8 @@ def collect(cfg: Config, reader: Reader, seen: Seen, now: datetime) -> tuple[lis
                             note(row.source, item.url, "blocked-host", "encyclopedia/social/game host")
                             continue
                         host = discovery.public_host(item.url)
-                        source = Source(name=discovery.NAME, url=f"https://{host}", kind="article")
+                        source = Source(name=discovery.NAME, url=f"https://{host}", kind="article",
+                                        article_hosts=discovery.sibling_hosts(host))
                     if not allowed_url(item.url, source.hosts):
                         raise FetchError("link outside configured publisher hosts")
                     key = url_key(item.url)

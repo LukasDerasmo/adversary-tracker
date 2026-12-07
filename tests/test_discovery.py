@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -160,3 +161,21 @@ def test_feeds_still_accept_a_single_alias(cfg):
     (article,), _ = collect(cfg, FakeReader({URL: page("The technique was first employed by the Lazarus APT group.")}),
                             Seen(), DATE)
     assert article.aliases == ["Lazarus"]
+
+
+def test_search_hits_may_redirect_between_bare_and_www_hosts(cfg, monkeypatch):
+    # Run 47927371581 lost 20 hits: koreatimes.co.kr's robots.txt redirects to www.koreatimes.co.kr.
+    url = "https://publisher.org/story"
+    cfg.brave_max_searches = 1
+    setup_api(monkeypatch, [response(200, [{"url": url}])])
+    monkeypatch.setattr(discovery, "public_host", lambda u: urlsplit(u).hostname)
+    seen_hosts = []
+    reader = FakeReader({url: page("Andariel and Jade Sleet targeted defense contractors with malware and phishing.")})
+    original = reader.get
+    def get(u, hosts):
+        if u == url:
+            seen_hosts.append(set(hosts))
+        return original(u, hosts)
+    reader.get = get
+    collect(cfg, reader, Seen(), DATE)
+    assert seen_hosts == [{"publisher.org", "www.publisher.org"}]
