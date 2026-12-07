@@ -46,10 +46,10 @@ function render(text) {
     } else {
       table = null;
       if (!line.trim()) continue;
-      const heading = line.startsWith("## ");
-      const p = node(heading ? "h3" : "p");
+      const level = line.startsWith("### ") ? 4 : line.startsWith("## ") ? 3 : 0;
+      const p = node(level ? "h" + level : "p");
       if (line.startsWith("[ANALYST WRITES]")) p.className = "placeholder";
-      inline(p, heading ? line.slice(3) : line.replace(/^- /,"• ")); root.append(p);
+      inline(p, level ? line.slice(level) : line.replace(/^- /,"• ")); root.append(p);
     }
   }
 }
