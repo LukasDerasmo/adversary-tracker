@@ -16,6 +16,9 @@ NAME = "Brave Search"
 # The news index returns dated articles; the web index returned undated reference pages
 # (Wikipedia, wikis, actor profiles) that every alias matches.
 ENDPOINT = "https://api.search.brave.com/res/v1/news/search"
+# Requests the news index leaves unused go to the web index, which also holds think-tank, government
+# and policy pages (a Volt Typhoon month: 19 news hits for 10 names, none of the 4 gold stories).
+WEB_ENDPOINT = "https://api.search.brave.com/res/v1/web/search"
 log = logging.getLogger(__name__)
 # Requests the most recent discover() call sent, retries included (reported per run).
 last_requests = 0
@@ -105,8 +108,9 @@ def discover(cfg: Config, now: datetime | None = None,
              extra: list[str] = ()) -> tuple[dict[str, datetime | None], list[str]]:
     """Returns {article URL: publication time from Brave, if given} and request errors.
 
-    One request per name, in order; requests left in the budget fetch the next page for names
-    whose first page was full (busy names like "Lazarus Group" over a 30-day window)."""
+    One news request per name, in order; requests left in the budget fetch the next page for names
+    whose first page was full (busy names like "Lazarus Group" over a 30-day window), then search
+    the web index for each name, same window."""
     key = os.environ.get("BRAVE_SEARCH_API_KEY", "").strip()
     global last_requests
     last_requests = 0
@@ -123,17 +127,18 @@ def discover(cfg: Config, now: datetime | None = None,
     # Count retries against the request budget as well.
     remaining = cap
     names = queries(cfg, extra)
-    plan = [(term, 0) for term in names[:cap]]
-    full: list[tuple[str, int]] = []
+    plan = [(term, 0, ENDPOINT) for term in names[:cap]]
+    full: list[tuple[str, int, str]] = []
+    web = [(term, 0, WEB_ENDPOINT) for term in names]
     while plan:
-        term, page = plan.pop(0)
+        term, page, endpoint = plan.pop(0)
         for attempt in range(2):
             if not remaining:
                 return interleave(ranked), errors
             remaining -= 1
             last_requests += 1
             try:
-                resp = requests.get(ENDPOINT, headers={"Accept": "application/json", "X-Subscription-Token": key},
+                resp = requests.get(endpoint, headers={"Accept": "application/json", "X-Subscription-Token": key},
                                     params={"q": term, "count": cfg.brave_results_per_search, "offset": page,
                                             "freshness": window, "spellcheck": "false"},
                                     timeout=15, allow_redirects=False)
@@ -145,11 +150,12 @@ def discover(cfg: Config, now: datetime | None = None,
                 if status != 200:
                     errors.append(f"HTTP {status}")
                     break
-                hits = resp.json().get("results", [])
+                body = resp.json()
+                hits = (body.get("web") or {}).get("results", []) if endpoint == WEB_ENDPOINT else body.get("results", [])
                 if not isinstance(hits, list):
                     raise ValueError("invalid results")
-                if len(hits) >= cfg.brave_results_per_search and page < 4:
-                    full.append((term, page + 1))
+                if endpoint == ENDPOINT and len(hits) >= cfg.brave_results_per_search and page < 4:
+                    full.append((term, page + 1, endpoint))
                 ranked.append([(hit["url"].split("#", 1)[0], published(hit.get("page_age")))
                                for hit in hits[:cfg.brave_results_per_search]
                                if isinstance(hit, dict) and isinstance(hit.get("url"), str)
@@ -159,6 +165,8 @@ def discover(cfg: Config, now: datetime | None = None,
             break
         if not plan and full and remaining:
             plan, full = full, []
+        elif not plan and web and remaining:
+            plan, web = web, []
     return interleave(ranked), errors
 
 

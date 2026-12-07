@@ -223,3 +223,16 @@ def test_search_hit_on_a_page_builder_site_without_article_or_main(cfg, monkeypa
     cfg.aliases = ["BlueNoroff", "Sapphire Sleet"]
     (article,), _ = collect(cfg, FakeReader({url: html.encode()}), Seen(), DATE)
     assert "fake meeting lures" in article.body and "Home" not in article.body
+
+
+def test_requests_the_news_index_leaves_unused_search_the_web_index(cfg, monkeypatch):
+    cfg.group_name, cfg.aliases = "Volt Typhoon", ["Silent Train"]
+    cfg.brave_max_searches, cfg.brave_results_per_search = 4, 20
+    web = Mock(status_code=200)
+    web.json.return_value = {"type": "search", "web": {"results": [{"url": "https://thinktank.org/report"}]}}
+    get = setup_api(monkeypatch, [response(200, [{"url": "https://publisher.org/a"}]), response(200, []), web, web])
+    found, errors = discovery.discover(cfg, DATE)
+    asked = [(c.args[0].rsplit("/", 2)[-2], c.kwargs["params"]["q"]) for c in get.call_args_list]
+    assert asked == [("news", '"Volt Typhoon"'), ("news", '"Silent Train"'),
+                     ("web", '"Volt Typhoon"'), ("web", '"Silent Train"')]
+    assert list(found) == ["https://publisher.org/a", "https://thinktank.org/report"] and not errors

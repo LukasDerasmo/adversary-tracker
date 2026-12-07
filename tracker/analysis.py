@@ -159,9 +159,14 @@ def load_catalog(cfg: Config) -> dict[str, str]:
     return catalog
 
 
+BOUNDS = {"additionalProperties", "minItems", "maxItems", "minLength", "maxLength"}
+
+
 def api_schema(model: type[BaseModel]) -> dict:
     """The model's JSON schema with references inlined and validator-only keys removed. The API
-    rejected the nested $ref layout of the story schema (HTTP 400 in run 47929785735)."""
+    rejected the nested $ref layout of the story schema (HTTP 400 in run 47929785735), and its size
+    bounds as "too many states for serving" (run 47942458078). Every response is still validated
+    against the full model, bounds included, before anything is used."""
     schema = model.model_json_schema()
     defs = schema.pop("$defs", {})
     def inline(node: Any) -> Any:
@@ -169,7 +174,7 @@ def api_schema(model: type[BaseModel]) -> dict:
             if "$ref" in node:
                 return inline(defs[node["$ref"].rsplit("/", 1)[-1]])
             return {k: inline(v) for k, v in node.items()
-                    if k != "additionalProperties" and not (k == "title" and isinstance(v, str))}
+                    if k not in BOUNDS and not (k == "title" and isinstance(v, str))}
         if isinstance(node, list):
             return [inline(item) for item in node]
         return node

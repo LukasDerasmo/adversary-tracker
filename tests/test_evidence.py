@@ -406,6 +406,11 @@ def test_api_schema_is_flat():
         assert "$ref" not in text and "$defs" not in text and "additionalProperties" not in text
     story = api_schema(Stories)["properties"]["stories"]["items"]
     assert story["properties"]["highlights"]["items"]["properties"]["sentence"]["type"] == "integer"
+    # Size bounds made the API refuse the schema ("too many states"); they are checked locally instead.
+    assert not any(k in json.dumps(api_schema(Stories)) for k in ("maxItems", "minItems", "maxLength", "minLength"))
+    too_many = {"stories": [{"label": "x", "articles": [1], "highlights": [{"article": 1, "sentence": 1}] * 5}]}
+    with pytest.raises(ValueError):
+        Stories.model_validate(too_many)
 
 
 def test_story_grouping_outage_lists_articles_separately():
