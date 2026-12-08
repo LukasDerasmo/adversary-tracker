@@ -2,6 +2,7 @@ from contextlib import closing
 import hashlib
 import json
 import re
+import sqlite3
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -15,7 +16,7 @@ from tracker.http import FetchError, Page, Reader
 from tracker.pipeline import run
 from tracker.report import render
 from tracker.store import connect
-from conftest import BODY, DATE, HTML, SENTENCES, URL, FakeReader, fake_ask
+from conftest import BODY, DATE, HTML, SENTENCES, URL, FakeReader, article_json, fake_ask
 
 
 def test_full_draft_and_persistent_dedupe(cfg, reader):
@@ -31,6 +32,8 @@ def test_full_draft_and_persistent_dedupe(cfg, reader):
     claim = next(line for line in text.splitlines() if line.startswith("- “"))
     assert SENTENCES[0] in claim and URL in claim
     assert "### Volt Typhoon" in text and "ATT&CK: T1082 · IOCs: 2" in text
+    bluf = text.split("## Bottom Line Up Front", 1)[1].split("## Key Judgments", 1)[0]
+    assert "Auto-filled" in bluf and f"- Volt Typhoon: “{SENTENCES[0]}”" in bluf and "[ANALYST WRITES]" in bluf
     assert "T1082" in text and "T9999" not in text
     assert "Model errors: 1" in text and "Technique IDs dropped: 1" in text
     with closing(connect(cfg.database, True)) as db:
@@ -139,13 +142,83 @@ def test_workflow_triggers():
     assert workflow["concurrency"] == {"group": "tracker-weekly", "cancel-in-progress": "false"}
 
 
-def test_relevance_gate_drops_articles_not_about_the_group(cfg, reader):
+def test_relevance_gate_applies_to_learned_term_and_search_matches(cfg, reader, monkeypatch):
     from conftest import article_json
+    from tracker import terms
     from tracker.collect import funnel_events
     def ask(system, payload, schema=None):
-        return json.dumps(dict(article_json(), about_group=False, reason=2))
+        return json.dumps(dict(article_json(), role="background or example only", reason=2))
+    # A configured publisher naming an alias is kept; the model's role is recorded, not used as a gate.
+    run(cfg, reader=reader, ask=ask, now=DATE)
+    with closing(connect(cfg.database, True)) as db:
+        assert db.execute("SELECT COUNT(*) FROM articles").fetchone()[0] == 1
+    # The same text reached only through a learned term must pass the gate, and doesn't.
+    cfg.database = cfg.database.with_name("other.db")
+    cfg.aliases = ["Not In The Text"]
+    cfg.group_name = "Absent Group"
+    monkeypatch.setattr(terms, "from_cache", lambda path, names: {"fictional analyst": "test provenance"})
     path = run(cfg, reader=reader, ask=ask, now=DATE)
-    assert any(e["stage"] == "relevance-gate" and e["reason"] == SENTENCES[1] for e in funnel_events)
+    assert any(e["stage"] == "relevance-gate" and SENTENCES[1] in e["reason"] for e in funnel_events)
     with closing(connect(cfg.database, True)) as db:
         assert db.execute("SELECT COUNT(*) FROM articles").fetchone()[0] == 0
+        assert db.execute("SELECT provenance FROM terms WHERE term='fictional analyst'").fetchone()[0] == "test provenance"
     assert "Quiet this week" in path.read_text(encoding="utf-8")
+
+
+def test_parallel_analysis_counts_calls_and_rejections(cfg):
+    from conftest import fake_ask
+    from tracker.config import Source
+    second = URL + "/second"
+    cfg.sources = [Source(name="Training publisher", url=URL, kind="article"),
+                   Source(name="Second publisher", url=second, kind="article")]
+    page = HTML.replace(b"Training fixture", b"Second fixture")
+    first_try = {"Second fixture": True}
+    def ask(system, payload, schema=None):
+        data = json.loads(payload)
+        if data.get("title") == "Second fixture" and first_try.pop("Second fixture", False):
+            return "{}"  # one invalid response, then a valid one
+        return fake_ask(system, payload, schema)
+    run(cfg, reader=FakeReader({URL: HTML, second: page}), ask=ask, now=DATE)
+    with closing(connect(cfg.database, True)) as db:
+        # 2 articles (one retried) + 1 grouping call = 4 calls; flagged: the invalid response and
+        # one dropped technique ID per article.
+        assert db.execute("SELECT attempts, flagged_calls, kept FROM runs").fetchone()[:] == (4, 3, 2)
+
+
+@pytest.mark.parametrize("role,expected", [("main actor", True), ("one of several actors in the reported event", False)])
+def test_indicators_are_kept_only_where_the_group_is_the_main_actor(cfg, reader, role, expected):
+    def ask(system, payload, schema=None):
+        if "sentences" in json.loads(payload):
+            return json.dumps(dict(article_json(), role=role))
+        return fake_ask(system, payload, schema)
+    run(cfg, ask=ask, reader=reader, now=DATE)
+    db = sqlite3.connect(cfg.database)
+    assert bool(db.execute("SELECT COUNT(*) FROM iocs").fetchone()[0]) is expected
+
+
+@pytest.mark.parametrize("second_role,kept", [("main actor", 1), ("background or example only", 0)])
+def test_a_gated_article_needs_a_second_reading_to_agree(cfg, reader, monkeypatch, second_role, kept):
+    from tracker import terms
+    readings = []
+    def ask(system, payload, schema=None):
+        if "sentences" not in json.loads(payload):
+            return fake_ask(system, payload, schema)
+        readings.append(payload)
+        role = "main actor" if len(readings) == 1 else second_role
+        return json.dumps(dict(article_json(), role=role))
+    cfg.aliases, cfg.group_name = ["Not In The Text"], "Absent Group"
+    monkeypatch.setattr(terms, "from_cache", lambda path, names: {"fictional analyst": "test provenance"})
+    run(cfg, reader=reader, ask=ask, now=DATE)
+    with closing(connect(cfg.database, True)) as db:
+        assert db.execute("SELECT COUNT(*) FROM articles").fetchone()[0] == kept
+    assert len(readings) == 2
+
+
+def test_a_configured_source_naming_an_alias_gets_one_reading(cfg, reader):
+    readings = []
+    def ask(system, payload, schema=None):
+        if "sentences" in json.loads(payload):
+            readings.append(payload)
+        return fake_ask(system, payload, schema)
+    run(cfg, reader=reader, ask=ask, now=DATE)
+    assert len(readings) == 1

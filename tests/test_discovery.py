@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -92,7 +93,8 @@ def test_queries_are_quoted_and_skip_ambiguous_names(cfg):
 
 @pytest.mark.parametrize("host,expected", [
     ("en.wikipedia.org", True), ("www.youtube.com", True), ("cronoslazaruswiki.wiki", True),
-    ("stardewvalleywiki.com", True), ("store.steampowered.com", True),
+    ("stardewvalleywiki.com", True), ("store.steampowered.com", True), ("zerohour.day", True),
+    ("news.google.com", True),
     ("unit42.paloaltonetworks.com", False), ("thehackernews.com", False), ("securelist.com", False)])
 def test_blocked_hosts(host, expected):
     assert discovery.blocked(host) is expected
@@ -160,3 +162,77 @@ def test_feeds_still_accept_a_single_alias(cfg):
     (article,), _ = collect(cfg, FakeReader({URL: page("The technique was first employed by the Lazarus APT group.")}),
                             Seen(), DATE)
     assert article.aliases == ["Lazarus"]
+
+
+def test_search_hits_may_redirect_between_bare_and_www_hosts(cfg, monkeypatch):
+    # Run 47927371581 lost 20 hits: koreatimes.co.kr's robots.txt redirects to www.koreatimes.co.kr.
+    url = "https://publisher.org/story"
+    cfg.brave_max_searches = 1
+    setup_api(monkeypatch, [response(200, [{"url": url}])])
+    monkeypatch.setattr(discovery, "public_host", lambda u: urlsplit(u).hostname)
+    seen_hosts = []
+    reader = FakeReader({url: page("Andariel and Jade Sleet targeted defense contractors with malware and phishing.")})
+    original = reader.get
+    def get(u, hosts):
+        if u == url:
+            seen_hosts.append(set(hosts))
+        return original(u, hosts)
+    reader.get = get
+    collect(cfg, reader, Seen(), DATE)
+    assert seen_hosts == [{"publisher.org", "www.publisher.org"}]
+
+
+def test_spare_requests_go_to_learned_terms_then_next_pages(cfg, monkeypatch):
+    cfg.group_name, cfg.aliases = "Volt Typhoon", ["DEV-0391"]
+    cfg.brave_max_searches, cfg.brave_results_per_search = 5, 2
+    full = response(200, [{"url": "https://publisher.org/a"}, {"url": "https://publisher.org/b"}])
+    get = setup_api(monkeypatch, [full, response(200, []), response(200, []), full, full])
+    discovery.discover(cfg, DATE, ["VersaMem"])
+    asked = [(c.kwargs["params"]["q"], c.kwargs["params"]["offset"]) for c in get.call_args_list]
+    assert asked == [('"Volt Typhoon"', 0), ('"DEV-0391"', 0), ('"VersaMem"', 0), ('"Volt Typhoon"', 1), ('"Volt Typhoon"', 2)]
+
+
+def test_hits_are_interleaved_across_names():
+    ranked = [[("a1", None), ("a2", None), ("a3", None)], [("b1", None), ("a2", None)], []]
+    assert list(discovery.interleave(ranked)) == ["a1", "b1", "a2", "a3"]
+
+
+def test_search_hits_are_not_read_past_the_article_limit(cfg, monkeypatch):
+    urls = [f"https://publisher.org/{n}" for n in range(3)]
+    cfg.brave_max_searches, cfg.max_articles_per_run = 1, 1
+    cfg.sources = []
+    setup_api(monkeypatch, [response(200, [{"url": u} for u in urls])])
+    monkeypatch.setattr(discovery, "public_host", lambda u: "publisher.org")
+    text = "Andariel and Jade Sleet targeted defense contractors with malware and phishing."
+    reader = FakeReader({u: page(text + f" Case {n}.") for n, u in enumerate(urls)})
+    cfg.aliases = ["Andariel", "Jade Sleet"]
+    articles, rows = collect(cfg, reader, Seen(), DATE)
+    assert len(articles) == 1 and reader.visited == urls[:1] and rows[-1].unread == 2
+
+
+def test_search_hit_on_a_page_builder_site_without_article_or_main(cfg, monkeypatch):
+    # Arctic Wolf's BlueNoroff post (2026-11-12) is in Elementor <div>s; it failed as "could not
+    # identify article text" in every eval run until search hits fell back to the densest block.
+    url = "https://publisher.org/story"
+    cfg.brave_max_searches = 1
+    setup_api(monkeypatch, [response(200, [{"url": url}])])
+    monkeypatch.setattr(discovery, "public_host", lambda u: "publisher.org")
+    para = "<p>BlueNoroff and Sapphire Sleet changed their fake meeting lures to target venture capital staff with malware in a North Korean intrusion campaign.</p>"
+    html = ('<html><head><title>Still in the meeting</title><meta property="article:published_time" content="2026-12-05T08:00:00+00:00"></head><body>'
+            '<div class="nav"><p>Home</p></div><div class="elementor-widget-container">' + para * 6 + "</div></body></html>")
+    cfg.aliases = ["BlueNoroff", "Sapphire Sleet"]
+    (article,), _ = collect(cfg, FakeReader({url: html.encode()}), Seen(), DATE)
+    assert "fake meeting lures" in article.body and "Home" not in article.body
+
+
+def test_requests_the_news_index_leaves_unused_search_the_web_index(cfg, monkeypatch):
+    cfg.group_name, cfg.aliases = "Volt Typhoon", ["Silent Train"]
+    cfg.brave_max_searches, cfg.brave_results_per_search = 4, 20
+    web = Mock(status_code=200)
+    web.json.return_value = {"type": "search", "web": {"results": [{"url": "https://thinktank.org/report"}]}}
+    get = setup_api(monkeypatch, [response(200, [{"url": "https://publisher.org/a"}]), response(200, []), web, web])
+    found, errors = discovery.discover(cfg, DATE)
+    asked = [(c.args[0].rsplit("/", 2)[-2], c.kwargs["params"]["q"]) for c in get.call_args_list]
+    assert asked == [("news", '"Volt Typhoon"'), ("news", '"Silent Train"'),
+                     ("web", '"Volt Typhoon"'), ("web", '"Silent Train"')]
+    assert list(found) == ["https://publisher.org/a", "https://thinktank.org/report"] and not errors

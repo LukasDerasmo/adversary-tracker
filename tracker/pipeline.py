@@ -1,13 +1,14 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 import logging
 from contextlib import closing
 from dataclasses import asdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from . import cves, discovery, store
-from .analysis import Ask, analyze, gemini, load_catalog, rollup, sentences
-from .collect import Seen, collect, funnel_events, note
+from . import cves, discovery, store, terms
+from .analysis import Ask, analyze, gemini, load_catalog, rollup, sentences, stale_event
+from .collect import Seen, collect, funnel_events, note, passing_mention
 from .config import Config
 from .http import Reader
 from .indicators import extract
@@ -36,13 +37,16 @@ def run(cfg: Config, dry: bool = False, *, reader: Reader | None = None, ask: As
     now = now or datetime.now(UTC)
     day = now.date().isoformat()
     reader = reader or Reader(cfg)
+    names = [cfg.group_name, *cfg.aliases]
     try:
         if dry:
-            seen = Seen()
+            seen, learned = Seen(), terms.from_cache(cfg.attack_cache, names)
             if cfg.database.is_file():
                 with closing(store.connect(cfg.database, readonly=True)) as db:
                     seen = store.seen_articles(db, cfg.group_name)
-            articles, _ = collect(cfg, reader, seen, now)
+                    if db.execute("PRAGMA user_version").fetchone()[0] >= 4:
+                        learned.update(terms.stored(db, cfg.group_name))
+            articles, _ = collect(cfg, reader, seen, now, learned)
             for a in articles:
                 log.info("Would retain %s | aliases=%s | IOCs=%s", a.url, ", ".join(a.aliases),
                          [(i.kind, i.value) for i in indicators(cfg, a)])
@@ -59,48 +63,109 @@ def run(cfg: Config, dry: bool = False, *, reader: Reader | None = None, ask: As
                            (source.name, source.url))
             db.execute("INSERT OR IGNORE INTO sources(name,url) VALUES (?,?)", (discovery.NAME, discovery.ENDPOINT))
             sources = {s["name"]: s["id"] for s in db.execute("SELECT id,name FROM sources ORDER BY id")}
-            articles, coverage = collect(cfg, reader, store.seen_articles(db, cfg.group_name), now)
+            try:
+                # Load (or refresh) ATT&CK before collecting, so even a first run has learned terms.
+                load_catalog(cfg)
+            except RuntimeError as exc:
+                log.warning("%s Collecting with stored learned terms only.", exc)
+            learned = {**terms.from_cache(cfg.attack_cache, names), **terms.stored(db, cfg.group_name)}
+            log.info("Learned terms in use: %d", len(learned))
+            articles, coverage = collect(cfg, reader, store.seen_articles(db, cfg.group_name), now, learned)
             kept: list[dict] = []
             problems: list[str] = []
             claims = []
             calls = 0
             bad_calls: set[int] = set()
 
-            def issue(kind: str, url: str, detail: str) -> None:
-                bad_calls.add(calls)
+            def record(kind: str, url: str, detail: str) -> None:
                 db.execute("INSERT INTO model_errors(run,kind,url,detail) VALUES (?,?,?,?)",
                            (key, kind, url, detail))
                 log.warning("Model output rejected | %s | %s | %s", kind, url, detail)
+
+            def issue(kind: str, url: str, detail: str) -> None:
+                bad_calls.add(calls)
+                record(kind, url, detail)
 
             def counted(system: str, payload: str, schema=None) -> str:
                 nonlocal calls
                 calls += 1
                 return model(system, payload, schema)
 
+            def analyze_one(article):
+                """Runs in a worker thread: model calls only. Issues are written by the main thread."""
+                tally = {"calls": 0, "bad": set(), "issues": []}
+                def ask_counted(system: str, payload: str, schema=None) -> str:
+                    tally["calls"] += 1
+                    return model(system, payload, schema)
+                def note_issue(kind: str, url: str, detail: str) -> None:
+                    tally["bad"].add(tally["calls"])
+                    tally["issues"].append((kind, url, detail))
+                try:
+                    result = analyze(article, cfg, ask_counted, catalog, note_issue)
+                    # Search hits and learned-term-only matches are kept only if a second, independent
+                    # reading agrees they are about the group: one reading's verdict on the same page
+                    # flipped between runs (Latin Times: rejected in 47944104804, kept in 47948563219).
+                    if result and result.about_group and (article.source == discovery.NAME or not article.aliases):
+                        second = analyze(article, cfg, ask_counted, catalog, note_issue)
+                        if second is not None and not second.about_group:
+                            result = result.model_copy(update={
+                                "about_group": False, "event": "second reading: " + second.event,
+                                "reason": second.reason})
+                    return tally, result, None
+                except RuntimeError as exc:
+                    return tally, None, exc
+
             failed = False
             if articles:
                 try:
                     model = ask or gemini(cfg)
                     catalog = load_catalog(cfg)
+                    usable = []
                     for article in articles:
                         if not sentences(article.body[:cfg.max_chars_per_article]):
                             # Nothing a summary could cite, e.g. a page of links or a video embed.
                             problems.append(f"Skipped an article with no complete sentences in its text: {article.url}")
                             note(article.source, article.url, "analysis-failed", "no complete sentences")
-                            continue
-                        result = analyze(article, cfg, counted, catalog, issue)
+                        else:
+                            usable.append(article)
+                    # A few articles at a time: each call waits on the model, not on this machine.
+                    with ThreadPoolExecutor(max_workers=cfg.model_workers) as pool:
+                        outcomes = list(pool.map(analyze_one, usable))
+                    for article, (tally, result, error) in zip(usable, outcomes):
+                        bad_calls.update(calls + n for n in tally["bad"])
+                        calls += tally["calls"]
+                        for item in tally["issues"]:
+                            record(*item)
+                        if error:
+                            raise error
                         if not result:
                             problems.append(f"Skipped an article after two invalid model responses: {article.url}")
                             note(article.source, article.url, "analysis-failed", "two invalid model responses")
                             continue
-                        if not result.about_group:
-                            note(article.source, article.url, "relevance-gate", result.reason or "not about the group")
+                        # Configured publishers are curated security sources and a named alias there has
+                        # held up in every eval. Search hits and learned-term-only matches come from anywhere,
+                        # so they must be recent reporting in which the group is an actor.
+                        gated = article.source == discovery.NAME or not article.aliases
+                        stale = gated and stale_event(result.event, (now - timedelta(days=cfg.lookback_days)).date())
+                        passing = bool(gated and article.aliases and passing_mention(
+                            article.title + "\n" + article.body, article.aliases))
+                        if gated and (not result.about_group or stale or passing):
+                            note(article.source, article.url, "relevance-gate",
+                                 ("dated before the window: " if stale else "")
+                                 + ("group named only in one late passage: " if passing else "")
+                                 + "main event: " + (result.event or "?") + " | group: " + (result.reason or "?"))
                             continue
                         note(article.source, article.url, "kept", f"{len(result.summary)} verified sentences")
+                        # Indicators in an article where the group is one actor among several, or
+                        # background, belong to the others (run 47944104804: Kyber ransomware hashes).
                         store.save_article(db, key, cfg.group_name, article, sources[article.source],
-                                           result, indicators(cfg, article), catalog)
+                                           result, indicators(cfg, article) if result.main else [], catalog)
                         kept.append({"url": article.url, "title": article.title, "cluster": result.cluster,
                                      "summary": result.summary})
+                    # Remember the group's own malware and campaign names, and cluster names its kept
+                    # articles used, with where each came from.
+                    terms.save(db, cfg.group_name, terms.from_cache(cfg.attack_cache, names), "attack")
+                    terms.save(db, cfg.group_name, terms.from_clusters(kept, names), "kept-article")
                     if kept:
                         claims, grouped = rollup(counted, kept, issue)
                         if not grouped:

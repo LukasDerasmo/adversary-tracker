@@ -29,6 +29,9 @@ CREATE TABLE model_errors (id INTEGER PRIMARY KEY, run INTEGER REFERENCES runs, 
 ALTER TABLE runs ADD COLUMN lookback_days INTEGER;
 """, """
 ALTER TABLE articles ADD COLUMN body TEXT;
+""", """
+CREATE TABLE terms (grp TEXT NOT NULL, term TEXT NOT NULL, origin TEXT NOT NULL, provenance TEXT NOT NULL,
+    added TEXT NOT NULL, PRIMARY KEY(grp, term));
 """]
 
 

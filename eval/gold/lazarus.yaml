@@ -117,18 +117,59 @@ stories:
     note: CYFIRMA's own report (late October) is outside the window; Korean coverage on 2026-11-15 is in it.
 
 # Hand labels for kept articles that are not gold stories (filled in after reading each one).
+  - id: arcticwolf-bluenoroff-six-months-on
+    title: Arctic Wolf Labs on BlueNoroff industrializing its fake-meeting social engineering of Web3 leaders
+    status: confirmed
+    published: 2026-11-12
+    cluster: BlueNoroff
+    # Added after evaluation: the plain LLM search found it (runs 47932312936, 47936807207) and the
+    # tool and this gold list had not. Date from the page's article:published_time.
+    primary: {url: https://arcticwolf.com/resources/blog/still-in-the-meeting-bluenoroff-six-months-on/, publisher: Arctic Wolf, date: 2026-11-12}
+    secondary: []
+    match_any: [["BlueNoroff", "Arctic Wolf"]]
+    facts:
+      - {fact: "BlueNoroff expanded from fake meetings into the everyday workflows of Web3, crypto and venture-capital professionals while keeping a stable compromise mechanism", source: https://arcticwolf.com/resources/blog/still-in-the-meeting-bluenoroff-six-months-on/}
+      - {fact: "Follows Arctic Wolf Labs' April report on BlueNoroff fake Zoom/Teams meetings, ClickFix prompts and AI-generated participants", source: https://arcticwolf.com/resources/blog/still-in-the-meeting-bluenoroff-six-months-on/}
+
 labels:
-  # Hand-checked kept articles that map to no gold story (checked 2026-12-07 against stored text, baseline run 47927371581).
-  # Follow-on reporting about TraderTraitor's Binance theft (theft itself dated 2026-10-31, before the window):
-  - {url: "https://cryptonews.net/news/security/33862807/", relevant: true, note: "Abu Dhabi FSRA reviews Binance after theft attributed to TraderTraitor"}
-  - {url: "https://tyriantrade.com/social/home/post/eacea1c3-e49c-4873-a38c-372cd666e04c", relevant: true, note: "repost of the FSRA review story; names TraderTraitor"}
-  - {url: "https://finance.biggo.com/news/857d2719-dc33-497c-92d2-990924590225", relevant: true, note: "Binance recovers ~$28M from the North Korean hacker wallet; FBI named TraderTraitor"}
-  - {url: "https://en.coin-turk.com/binance-hack-wallets-move-790-eth-to-5-new-addresses-amid-ongoing-probe/", relevant: true, note: "laundering movement of the TraderTraitor Binance funds"}
-  # Passing mentions only:
+  # Hand-checked kept articles that map to no gold story, against the stored article text
+  # (runs 47927371581 and 47932312936, 2026-12-07). One rule for all of them: relevant only if the
+  # article reports something new about the group's own actions, money or infrastructure. Business
+  # fallout where the group is background (regulator reviews, reopenings, apologies) is not.
+  # New tracing, recovery or analysis of TraderTraitor's Binance theft (theft itself: 2026-10-29/31):
+  - {url: "https://finance.biggo.com/news/857d2719-dc33-497c-92d2-990924590225", relevant: true, note: "Binance recovers ~$28M from the North Korean hacker wallet"}
+  - {url: "https://en.coin-turk.com/binance-hack-wallets-move-790-eth-to-5-new-addresses-amid-ongoing-probe/", relevant: true, note: "laundering movement of the TraderTraitor funds"}
+  - {url: "https://cryptonews.net/news/security/33843010/", relevant: true, note: "BitOK traces 540 transactions to TraderTraitor"}
+  - {url: "https://www.kucoin.com/news/flash/north-korean-hackers-show-office-worker-patterns-active-tuesday-to-friday", relevant: true, note: "BitOK analysis of TraderTraitor laundering timing"}
+  - {url: "https://filigran.io/blog/tracing-the-binance-heist-with-the-opencti-investigation-graph", relevant: true, note: "investigation of TraderTraitor infrastructure in the Binance heist"}
+  - {url: "https://www.koreatimes.co.kr/opinion/20261207/kim-jong-un-is-counting-on-us-not-to-flinch", relevant: true, note: "op-ed centered on TraderTraitor's thefts (commentary counts, as in the Volt Typhoon gold)"}
+  # Run 47940218790: weekly roundup whose Lazarus item is court orders served on the wallets holding
+  # the stolen funds (ADGM orders 11-18, served 12-01) and the DOJ forfeiture claim (11-23).
+  - {url: "https://www.bankinfosecurity.com/cryptohack-roundup-apechain-pauses-after-99m-theft-a-33596", relevant: true, note: "court orders and forfeiture against the stolen Binance funds"}
+  # Cited by the plain LLM search (run 47948563219), same story, same label:
+  - {url: "https://www.tradingview.com/news/cryptobriefing:e321b45f3094b:0-nest-clearing-and-custody-uses-bitcoin-blockchain-to-serve-court-orders-in-6-3b-hack/", relevant: true, note: "court orders served on the wallets holding the stolen funds"}
+  # Independent review of run 47944104804: these matched gold stories only by keyword. A label
+  # now outranks a keyword match (an article listed in a story always counts for it).
+  - {url: "https://cartademexico.com/nota/lazarus-y-la-doctrina-norcoreana-de-disuasion-1", relevant: false, note: "evergreen doctrine piece built on a September study; FaceStealer only as an illustration (independent reviewer's call, over the builder's)"}
+  - {url: "https://cybersecuritynews.com/fbi-warns-artex-automated-cyberattacks/", relevant: false, note: "FBI ARTEX alert; Onyx Sleet only in one recap line of Microsoft's list"}
+  - {url: "https://intel.threadlinqs.com/threat/TL-2026-7329", relevant: false, note: "AI-written restatement of the Unit 42 report (aggregator)"}
+  # Run 47948563219: new research the gold list lacked (found by the tool; its keyword match to the
+  # Arctic Wolf story is incidental, and the Arctic Wolf post itself was kept in the same run).
+  - {url: "https://michalkoczwara.substack.com/p/tracking-lazarus-group-cryptocore", relevant: true, note: "2026-12-06 infrastructure pivot from Microsoft/Arctic Wolf CryptoCore indicators (certificates, DNS history)"}
+  # Business fallout; the group is background:
+  - {url: "https://cryptonews.net/news/security/33862807/", relevant: false, note: "Abu Dhabi FSRA reviews Binance governance"}
+  - {url: "https://tyriantrade.com/social/home/post/eacea1c3-e49c-4873-a38c-372cd666e04c", relevant: false, note: "repost of the FSRA review story"}
+  - {url: "https://www.latintimes.com/binance-lifts-withdrawal-suspension-after-record-hack-601958", relevant: false, note: "Binance reopens withdrawals"}
+  - {url: "https://finance.biggo.com/news/b081bcab-7c5b-4438-bd45-823430a844e0", relevant: false, note: "Binance CEO apology"}
+  - {url: "https://us.headtopics.com/news/what-the-binance-hack-means-for-crypto-capital-90536735", relevant: false, note: "aggregator restating The Block's newsletter on crypto VC funding after the hack (run 47944104804)"}
+  # Passing mentions, explainers, profiles, product pages:
   - {url: "https://dev.to/bhavik168/npm-supply-chain-attacks-2025-2026-the-list-and-what-to-do-3a8k", relevant: false, note: "two-year list of npm incidents; one line on UNC1069"}
   - {url: "https://buttondown.com/devirt/archive/what-is-themida", relevant: false, note: "packer explainer; lists Operation Dream Job among users"}
   - {url: "https://thecurrencyanalytics.com/altcoins/ethereum-foundation-bn254-flaw-tornado-cash-withdrawal-312821", relevant: false, note: "Ethereum flaw story; Lazarus named only for old hacks"}
   - {url: "https://atlabyte.com/en/news/binance-denies-shinyhunters-claim-of-selling-data-of-335-million-users", relevant: false, note: "ShinyHunters claim; TraderTraitor only as background"}
+  - {url: "https://www.kraken.com/learn/coinbase-alternatives", relevant: false, note: "exchange comparison page"}
+  - {url: "https://forokd.com/understanding-and-detecting-mitre-attck-t1562-001/", relevant: false, note: "detection how-to; Lazarus as an example"}
+  - {url: "https://www.securenetworks.cloud/lazarus-group-profile/", relevant: false, note: "group profile, no new event"}
 
 unconfirmed: []
 

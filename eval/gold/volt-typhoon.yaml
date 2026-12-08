@@ -78,3 +78,11 @@ excluded:
   - {id: industrialcyber-silent-train, title: "Industrial Cyber on Lumen's Silent Train research", url: https://industrialcyber.co/critical-infrastructure/lumen-details-volt-typhoons-silent-train-framework-exploiting-zero-days-to-target-us-critical-infrastructure-sites/, date: 2026-11-02, reason: "outside window (5 days before start)"}
   - {id: snopes-fortress-90-days, title: "Snopes fact-check of Pentagon FORTRESS 90-day off-grid base plan", url: https://www.snopes.com/fact-check/pentagon-fortress-initiative-90-days/, date: 2026-10-26, reason: "outside window"}
   - {id: cyberscoop-tech-debt-oped, title: "Government tech debt is a national security risk (op-ed)", url: https://cyberscoop.com/government-tech-debt-national-security-risk-op-ed/, date: 2026-11-18, reason: "in window but Volt Typhoon is only a passing mention in a list of past Chinese operations; not a Volt Typhoon story"}
+
+labels:
+  # Hand-checked kept articles that map to no gold story (run 47942458078, 2026-12-07), against the
+  # stored text, under the Lazarus rule: relevant only for new reporting or analysis of the group's
+  # own recent activity; profiles, explainers and how-tos are not.
+  - {url: "https://www.kratosspace.com/constellations/articles/threat-briefing-52-volt-typhoons-silent-train-strategic-threats-to-aerospace-and-satellite-infrastructure", relevant: true, note: "Space ISAC briefing (2026-11-17) analyzing Silent Train, Lumen's October research, for aerospace"}
+  - {url: "https://www.seqred.pl/en/blog/volt-typhoon/", relevant: false, note: "'Attack encyclopedia' group profile; main event is the May 2023 disclosure"}
+  - {url: "https://www.darkrelay.com/post/volt-typhoon-living-on-the-edge-apt-weaponize-network-appliances", relevant: false, note: "detection explainer on edge-device abuse; Volt Typhoon and APT28 as examples"}

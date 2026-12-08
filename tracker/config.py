@@ -31,7 +31,8 @@ class Config(Settings):
     max_articles_per_run: int = Field(ge=1)
     max_chars_per_article: int = Field(ge=100)
     brave_max_searches: int = Field(default=20, ge=0, le=20)
-    brave_results_per_search: int = Field(default=10, ge=1, le=20)
+    model_workers: int = Field(default=3, ge=1, le=8)  # parallel article analyses (free tier: keep low)
+    brave_results_per_search: int = Field(default=20, ge=1, le=20)
     lookback_days: int = Field(ge=1)
     user_agent: str
     request_interval_seconds: float = Field(ge=2)

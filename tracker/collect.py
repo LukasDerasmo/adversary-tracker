@@ -50,6 +50,17 @@ def match_aliases(text: str, names: list[str]) -> list[str]:
         r"(?<!\w)" + re.escape(normalized(name)) + r"(?!\w)", haystack)]
 
 
+def passing_mention(text: str, names: list[str], lead: float = 1 / 3, passage: int = 400) -> bool:
+    """True when every mention of the group sits in one short passage after the opening third of the
+    page: context in a story about something else. Run 47952380594 kept an MSTFinance exploit report
+    that recalled the Binance theft in one line and an FBI ARTEX alert that repeated Microsoft's list
+    of actors; run 47979025944 kept a ShinyHunters story whose two attribution sentences sat together."""
+    haystack = normalized(text)
+    starts = sorted(m.start() for name in dict.fromkeys(names) if name.strip() for m in re.finditer(
+        r"(?<!\w)" + re.escape(normalized(name)) + r"(?!\w)", haystack))
+    return bool(starts) and starts[0] > len(haystack) * lead and starts[-1] - starts[0] <= passage
+
+
 @dataclass
 class Entry:
     url: str
@@ -68,6 +79,7 @@ class Article:
     aliases: list[str]
     entry_url: str = ""
     text_origin: str = "article page"
+    learned: list[str] = field(default_factory=list)  # learned terms matched when no alias was
 
     @property
     def digest(self) -> str:
@@ -103,6 +115,7 @@ class Coverage:
     undated: int = 0
     requests: int = 0
     weak: int = 0
+    unread: int = 0  # search hits not read because the article limit was full
     errors: list[str] = field(default_factory=list)
 
 
@@ -211,6 +224,17 @@ def block_text(node) -> str:
     return "\n".join(" ".join(line.split()) for line in text.splitlines() if line.strip())
 
 
+def densest(soup):
+    """The block holding the most paragraph text: at least 3 paragraphs and 600 characters."""
+    best, score = None, 0
+    for block in soup.find_all(["div", "section"]):
+        paragraphs = block.find_all("p", recursive=False)
+        size = sum(len(p.get_text(" ", strip=True)) for p in paragraphs)
+        if len(paragraphs) >= 3 and size >= 600 and size > score:
+            best, score = block, size
+    return best
+
+
 def page_title(soup) -> str:
     """The <h1> that the page's own title names. The first <h1> can be site navigation (Talos:
     "Intelligence Center") and one inside the body can be a section heading (AhnLab: "Purpose and Scope")."""
@@ -239,6 +263,10 @@ def read_article(source: Source, item: Entry, reader: Reader, names: list[str]) 
                 stamp = (stamp if stamp.tzinfo else stamp.replace(tzinfo=UTC)).astimezone(UTC)
             except ValueError:
                 pass
+    if not container and source.name == discovery.NAME:
+        # Search hits come from any site; page builders (Elementor, Divi) often have no <article>
+        # or <main>. Configured sources keep their exact selector, so a broken one still fails loudly.
+        container = densest(soup)
     if not container:
         raise FetchError("could not identify article text")
     strip_boilerplate(container)
@@ -270,7 +298,9 @@ def strong_match(found: list[str], group: str) -> bool:
     return len(distinct) >= 2
 
 
-def collect(cfg: Config, reader: Reader, seen: Seen, now: datetime) -> tuple[list[Article], list[Coverage]]:
+def collect(cfg: Config, reader: Reader, seen: Seen, now: datetime,
+            learned: dict[str, str] | None = None) -> tuple[list[Article], list[Coverage]]:
+    """learned: {term: provenance} for the group's own malware and campaign names (see terms.py)."""
     start = now - timedelta(days=cfg.lookback_days)
     kept: list[Article] = []
     coverage: list[Coverage] = []
@@ -283,7 +313,7 @@ def collect(cfg: Config, reader: Reader, seen: Seen, now: datetime) -> tuple[lis
             if configured:
                 items = entries(configured, reader)
             else:
-                hits, errors = discovery.discover(cfg, now)
+                hits, errors = discovery.discover(cfg, now, list(learned or {}))
                 row.requests = discovery.last_requests
                 row.errors.extend(errors)
                 # Search titles are not publisher evidence; Brave's publication date is a first filter.
@@ -298,9 +328,15 @@ def collect(cfg: Config, reader: Reader, seen: Seen, now: datetime) -> tuple[lis
                             note(row.source, item.url, "blocked-host", "encyclopedia/social/game host")
                             continue
                         host = discovery.public_host(item.url)
-                        source = Source(name=discovery.NAME, url=f"https://{host}", kind="article")
+                        source = Source(name=discovery.NAME, url=f"https://{host}", kind="article",
+                                        article_hosts=discovery.sibling_hosts(host))
                     if not allowed_url(item.url, source.hosts):
                         raise FetchError("link outside configured publisher hosts")
+                    if configured is None and len(kept) >= cfg.max_articles_per_run:
+                        # Search hits are only candidates; reading more of them can't change this run.
+                        row.unread += 1
+                        note(row.source, item.url, "over-limit", "article limit reached; not read")
+                        continue
                     key = url_key(item.url)
                     if key in seen.urls or key in visited:
                         row.duplicates += 1
@@ -335,14 +371,16 @@ def collect(cfg: Config, reader: Reader, seen: Seen, now: datetime) -> tuple[lis
                         continue
                     row.collected += 1
                     if not article.aliases:
-                        note(row.source, item.url, "no-alias-match", article.title[:120])
-                        continue
+                        article.learned = match_aliases(article.title + "\n" + article.body, list(learned or {}))
+                        if not article.learned:
+                            note(row.source, item.url, "no-alias-match", article.title[:120])
+                            continue
                     if configured is None and not threat_context(article.title + "\n" + article.body):
                         row.weak += 1
                         log.info("%s | not threat reporting | %s", row.source, key)
                         note(row.source, item.url, "not-threat-reporting", ", ".join(article.aliases))
                         continue
-                    if configured is None and not strong_match(article.aliases, cfg.group_name):
+                    if configured is None and not article.learned and not strong_match(article.aliases, cfg.group_name):
                         row.weak += 1
                         log.info("%s | only %s named, skipped | %s", row.source, ", ".join(article.aliases), key)
                         note(row.source, item.url, "ambiguous-alias-only", ", ".join(article.aliases))
@@ -357,7 +395,8 @@ def collect(cfg: Config, reader: Reader, seen: Seen, now: datetime) -> tuple[lis
                         row.deferred += 1
                         note(row.source, item.url, "over-limit", f"max_articles_per_run={cfg.max_articles_per_run}")
                         continue
-                    note(row.source, item.url, "matched", ", ".join(article.aliases))
+                    note(row.source, item.url, "matched", ", ".join(article.aliases) or
+                         "learned: " + "; ".join(f"{t} ({(learned or {})[t]})" for t in article.learned))
                     kept.append(article)
                     log.info("MATCH %s | %s | %s", source.name, ", ".join(article.aliases), article.url)
                 except (FetchError, ValueError, OSError, SelectorSyntaxError) as exc:

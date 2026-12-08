@@ -190,16 +190,19 @@ def test_linked_group_name_keeps_page_spacing_for_any_actor(cfg):
     sentences = ["North Korea's fictional unit (aka Lazarus Group, tracked here for training) used a loader.",
                  "The fictional analyst reviewed a system inventory.",
                  'The training team recorded "observations" in a worksheet.']
-    data = {"about_group": True, "reason": 1, "cluster": "Lazarus Group", "summary": [1, 2, 3], "sectors": [],
-            "countries": [{"value": "North Korea", "sentence": 1}],
-            "activity": [{"value": "the training team", "sentence": 3}, {"value": "invented", "sentence": 3}],
-            "techniques": [{"id": "T1082", "sentence": 2}]}
+    data = {"event": 1, "kind": "reporting or analysis of something recent", "role": "main actor", "reason": 1,
+            "cluster": "Lazarus Group", "summary": [1, 2, 3], "techniques": [{"id": "T1082", "sentence": 2}]}
     issues = []
     result = analyze(article, cfg, lambda *_: json.dumps(data), technique_index(BUNDLE), lambda *x: issues.append(x))
-    # Stored quotes are the source's sentences (typography normalized); only the unsupported value goes.
+    # Stored quotes are the source's sentences (typography normalized).
     assert result.summary == sentences and [t.id for t in result.techniques] == ["T1082"]
-    assert result.countries[0].quote == sentences[0] and [d.value for d in result.activity] == ["the training team"]
-    assert issues == [("unsupported_detail", URL, "activity: invented")]
+    assert result.techniques[0].quote == sentences[1] and result.cluster == "Lazarus Group" and not issues
+    # An evergreen page is not about the group, whatever the role.
+    data["kind"] = "evergreen profile, explainer, how-to, list of past incidents or product page"
+    assert not analyze(article, cfg, lambda *_: json.dumps(data), technique_index(BUNDLE), lambda *x: None).about_group
+    # Fallout from an earlier attack (a victim reopening, a regulator's review) is not the group's activity.
+    data["kind"], data["role"] = "reporting or analysis of something recent", "others' response to an earlier attack by the group"
+    assert not analyze(article, cfg, lambda *_: json.dumps(data), technique_index(BUNDLE), lambda *x: None).about_group
 
 
 def test_retry_prompt_names_the_rejected_selection(cfg):
@@ -355,3 +358,115 @@ def test_vendor_ioc_table_and_code_block(cfg):
     assert values == {"d41d8cd98f00b204e9800998ecf8427e", "185[.]82[.]73[.]164",
                       "hxxps://cdn-update[.]live/payload", "sync-drive[.]net"}
     assert all(article.body[i.start:i.start + len(i.raw)] == i.raw for i in extract(article.body, URL))
+
+
+def attack_bundle():
+    def obj(kind, id, name, ext, **extra):
+        return {"type": kind, "id": f"{kind}--{id}", "name": name, **extra,
+                "external_references": [{"source_name": "mitre-attack", "external_id": ext}]}
+    def uses(src, dst, kind="uses"):
+        return {"type": "relationship", "id": f"relationship--{src}{dst}", "relationship_type": kind,
+                "source_ref": src, "target_ref": dst}
+    return {"objects": [
+        obj("intrusion-set", "1", "Volt Typhoon", "G1017", aliases=["Volt Typhoon", "DEV-0391"]),
+        obj("intrusion-set", "2", "Other Group", "G9999", aliases=["Other Group"]),
+        obj("malware", "a", "VersaMem", "S1154", x_mitre_aliases=["VersaMem"]),
+        obj("malware", "b", "SharedRAT", "S0001"),     # used by two groups: not distinctive
+        obj("tool", "c", "Mimikatz", "S0002"),         # a tool: never a learned term
+        obj("malware", "d", "plain", "S0003"),         # a dictionary word: not searchable
+        obj("malware", "f", "FALLCHILL", "S0181"),
+        obj("campaign", "e", "Operation Night Owl", "C0001", aliases=["Operation Night Owl"]),
+        uses("intrusion-set--1", "malware--a"), uses("intrusion-set--1", "malware--b"),
+        uses("intrusion-set--2", "malware--b"), uses("intrusion-set--1", "tool--c"),
+        uses("intrusion-set--1", "malware--d"), uses("intrusion-set--1", "malware--f"), uses("campaign--e", "intrusion-set--1", "attributed-to")]}
+
+
+def test_attack_terms_are_distinctive_and_sourced():
+    from tracker.terms import attack_terms
+    found = attack_terms(attack_bundle(), ["Volt Typhoon", "DEV-0391"])
+    assert set(found) == {"VersaMem", "FALLCHILL", "Operation Night Owl"}
+    assert found["VersaMem"].startswith("MITRE ATT&CK S1154")
+    assert attack_terms(attack_bundle(), ["Unknown Group"]) == {}
+
+
+def test_learned_term_brings_in_an_unattributed_article(cfg):
+    page = ('<main><h1>New VersaMem variant</h1><p>The fictional analyst found a new VersaMem build '
+            'on a router used in an intrusion.</p></main>').encode()
+    cfg.sources = [Source(name="Publisher", url=URL, kind="article")]
+    articles, _ = collect(cfg, FakeReader({URL: page}), Seen(), DATE)
+    assert articles == []
+    (article,), _ = collect(cfg, FakeReader({URL: page}), Seen(), DATE, {"VersaMem": "MITRE ATT&CK S1154"})
+    assert article.aliases == [] and article.learned == ["VersaMem"]
+
+
+def test_api_schema_is_flat():
+    from tracker.analysis import Stories, Selection, api_schema
+    for model in (Stories, Selection):
+        text = json.dumps(api_schema(model))
+        assert "$ref" not in text and "$defs" not in text and "additionalProperties" not in text
+    story = api_schema(Stories)["properties"]["stories"]["items"]
+    assert story["properties"]["highlights"]["items"]["properties"]["sentence"]["type"] == "integer"
+    # Size bounds made the API refuse the schema ("too many states"); they are checked locally instead.
+    assert not any(k in json.dumps(api_schema(Stories)) for k in ("maxItems", "minItems", "maxLength", "minLength"))
+    too_many = {"stories": [{"label": "x", "articles": [1], "highlights": [{"article": 1, "sentence": 1}] * 5}]}
+    with pytest.raises(ValueError):
+        Stories.model_validate(too_many)
+
+
+def test_story_grouping_outage_lists_articles_separately():
+    def down(*_):
+        raise RuntimeError("Gemini API returned HTTP 503.")
+    stories, grouped = rollup(down, ARTICLES, lambda *x: None)
+    assert not grouped and [s["urls"] for s in stories] == [[URL], [URL + "/2"]]
+
+
+def test_attack_terms_across_the_groups_own_entries():
+    from tracker.terms import attack_terms
+    # SharedRAT is used by Volt Typhoon and Other Group. When the aliases cover both entries
+    # (as Lazarus aliases cover Lazarus Group, APT38 and Andariel), it is still the group's own.
+    found = attack_terms(attack_bundle(), ["Volt Typhoon", "Other Group"])
+    assert "SharedRAT" in found and found["SharedRAT"].endswith("used only by Other Group, Volt Typhoon")
+    assert found["VersaMem"].endswith("used only by Volt Typhoon")
+
+
+def test_plain_links_in_an_article_that_defangs_its_indicators_are_citations():
+    text = ("The actor used login-portal[.]net for staging. Read the full report at research-vendor.com/blog/x "
+            "and https://other-news.org/story. Originally published at authorblog.dev.")
+    assert {i.value for i in extract(text, URL)} == {"login-portal[.]net"}
+    # Without any defanged indicator, plain values are still read.
+    assert {i.value for i in extract("Staging ran on login-portal.net.", URL)} == {"login-portal[.]net"}
+
+
+@pytest.mark.parametrize("event,stale", [
+    ("On March 30, 2026, axios, the JavaScript HTTP client, was compromised.", True),
+    ("On Oct. 29, 2026, attackers drained about $6.3 billion from Binance.", False),  # 9 days before the window
+    ("Hacking incidents fell in 2025, while public alarm has faded.", False),  # a year alone is not a date
+    ("The FBI warned on December 5, 2026 that hackers use ARTEX.", False),
+    ("Lumen published the report on 2026-05-02.", True), ("Published 12 June 2026.", True)])
+def test_a_main_event_dated_well_before_the_window_is_not_recent(event, stale):
+    from datetime import date
+    from tracker.analysis import stale_event
+    assert stale_event(event, date(2026, 11, 7)) is stale
+
+
+def test_infrastructure_fingerprints_are_not_file_hashes():
+    cert, body, payload = "0123456789abcdef" * 4, "fedcba9876543210" * 4, "13579bdf02468ace" * 4
+    filler = "The operator reused the same staging server across several weeks of activity. " * 3
+    text = (f"Certificate SHA-256:\n{cert}\nBody SHA-256:\n{body}\n{filler}The dropper's SHA-256 is {payload}. "
+            f"{filler}A later scan matched {cert} again.")
+    hashes = {i.value for i in extract(text, URL) if i.kind == "sha256"}
+    assert hashes == {payload}
+
+
+LEAD = "Blockaid reported an exploit that drained a lending protocol on Sunday. " * 4
+@pytest.mark.parametrize("text,passing", [
+    (LEAD + "In October, thieves tied to TraderTraitor drained Binance.", True),  # once, late: context
+    ("TraderTraitor drained Binance. " + LEAD, False),  # once, in the opening
+    (LEAD + "TraderTraitor drained Binance. " + LEAD * 2 + "Lazarus laundered it.", False),  # named across the story
+    (LEAD + "Analysts tied the theft to Lazarus Group.", True),  # "Lazarus" inside "Lazarus Group" is one mention
+    (LEAD + "The FBI blamed TraderTraitor, also tracked as Lazarus Group. Prices fell.", True),  # one sentence
+    (LEAD + "The FBI blamed TraderTraitor. Lazarus Group stole $1.5B before.", True),  # one passage
+    (LEAD, False)])
+def test_a_group_named_once_after_the_opening_is_a_passing_mention(text, passing):
+    from tracker.collect import passing_mention
+    assert passing_mention(text, ["TraderTraitor", "Lazarus Group", "Lazarus"]) is passing

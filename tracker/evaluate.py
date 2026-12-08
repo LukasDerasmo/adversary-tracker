@@ -121,7 +121,14 @@ def evaluate(gold: Gold, db_path: Path, negatives: list[re.Pattern], draft: Path
     story_of: dict[int, list[str]] = {}
     for a in articles:
         text = (a["title"] or "") + "\n" + (a["body"] or "")
-        story_of[a["id"]] = [s.id for s in gold.stories if s.matches(a["url"], text)]
+        listed = [s.id for s in gold.stories if norm_url(a["url"]) in s.urls]
+        # A hand label outranks a keyword match: the independent reviews of runs 47944104804 and
+        # 47948563219 found explainers, restatements and articles quoting an earlier report credited
+        # to gold stories only because they named the campaign. A labeled article counts for a story
+        # only if the story lists its URL.
+        label = gold.labels.get(norm_url(a["url"]))
+        keyword = [s.id for s in gold.stories if s.id not in listed and s.matches("", text)]
+        story_of[a["id"]] = listed + ([] if label is not None else keyword)
     kept_stories = {sid for ids in story_of.values() for sid in ids}
     rows, relevant, unlabeled, negative_hits = [], 0, [], []
     for a in articles:
@@ -176,7 +183,8 @@ def evaluate(gold: Gold, db_path: Path, negatives: list[re.Pattern], draft: Path
     covered = {sid for c in cited for sid in url_story.get(c.get("url"), [])}
     draft_text = draft.read_text(encoding="utf-8") if draft and draft.is_file() else ""
     whats_new = draft_text.split("## What's New", 1)[1].split("\n## ", 1)[0] if "## What's New" in draft_text else ""
-    grouped = bool(re.search(r"^### ", whats_new, re.M))
+    # Headings alone don't show grouping: when the grouping step fails, every article still gets one.
+    grouped = bool(re.search(r"^### ", whats_new, re.M)) and not any("story grouping" in p for p in problems)
 
     # Cost and time.
     runtime = (max(ends) - min(starts)).total_seconds() / 60 if ends else float("nan")
