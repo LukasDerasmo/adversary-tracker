@@ -50,6 +50,22 @@ def match_aliases(text: str, names: list[str]) -> list[str]:
         r"(?<!\w)" + re.escape(normalized(name)) + r"(?!\w)", haystack)]
 
 
+def passing_mention(text: str, names: list[str], lead: float = 1 / 3) -> bool:
+    """True when the group is named exactly once, after the opening third of the page: context in a
+    story about something else. Run 47952380594 kept an MSTFinance exploit report that recalled the
+    Binance theft in one line, and an FBI ARTEX alert that repeated Microsoft's list of actors."""
+    haystack = normalized(text)
+    spans = sorted(m.span() for name in dict.fromkeys(names) if name.strip() for m in re.finditer(
+        r"(?<!\w)" + re.escape(normalized(name)) + r"(?!\w)", haystack))
+    mentions: list[tuple[int, int]] = []
+    for start, end in spans:  # "Lazarus" inside "Lazarus Group" is one mention
+        if mentions and start < mentions[-1][1]:
+            mentions[-1] = (mentions[-1][0], max(end, mentions[-1][1]))
+        else:
+            mentions.append((start, end))
+    return len(mentions) == 1 and mentions[0][0] > len(haystack) * lead
+
+
 @dataclass
 class Entry:
     url: str

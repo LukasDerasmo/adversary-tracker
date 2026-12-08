@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import cves, discovery, store, terms
 from .analysis import Ask, analyze, gemini, load_catalog, rollup, sentences, stale_event
-from .collect import Seen, collect, funnel_events, note
+from .collect import Seen, collect, funnel_events, note, passing_mention
 from .config import Config
 from .http import Reader
 from .indicators import extract
@@ -147,9 +147,12 @@ def run(cfg: Config, dry: bool = False, *, reader: Reader | None = None, ask: As
                         # so they must be recent reporting in which the group is an actor.
                         gated = article.source == discovery.NAME or not article.aliases
                         stale = gated and stale_event(result.event, (now - timedelta(days=cfg.lookback_days)).date())
-                        if gated and (not result.about_group or stale):
+                        passing = bool(gated and article.aliases and passing_mention(
+                            article.title + "\n" + article.body, article.aliases))
+                        if gated and (not result.about_group or stale or passing):
                             note(article.source, article.url, "relevance-gate",
                                  ("dated before the window: " if stale else "")
+                                 + ("group named once, after the opening: " if passing else "")
                                  + "main event: " + (result.event or "?") + " | group: " + (result.reason or "?"))
                             continue
                         note(article.source, article.url, "kept", f"{len(result.summary)} verified sentences")

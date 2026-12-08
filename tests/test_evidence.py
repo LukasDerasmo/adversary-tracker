@@ -456,3 +456,15 @@ def test_infrastructure_fingerprints_are_not_file_hashes():
             f"{filler}A later scan matched {cert} again.")
     hashes = {i.value for i in extract(text, URL) if i.kind == "sha256"}
     assert hashes == {payload}
+
+
+LEAD = "Blockaid reported an exploit that drained a lending protocol on Sunday. " * 4
+@pytest.mark.parametrize("text,passing", [
+    (LEAD + "In October, thieves tied to TraderTraitor drained Binance.", True),  # once, late: context
+    ("TraderTraitor drained Binance. " + LEAD, False),  # once, in the opening
+    (LEAD + "TraderTraitor, also called Lazarus Group, drained Binance; Lazarus laundered it.", False),
+    (LEAD + "Analysts tied the theft to Lazarus Group.", True),  # "Lazarus" inside "Lazarus Group" is one mention
+    (LEAD, False)])
+def test_a_group_named_once_after_the_opening_is_a_passing_mention(text, passing):
+    from tracker.collect import passing_mention
+    assert passing_mention(text, ["TraderTraitor", "Lazarus Group", "Lazarus"]) is passing
