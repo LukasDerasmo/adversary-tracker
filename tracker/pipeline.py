@@ -152,7 +152,7 @@ def run(cfg: Config, dry: bool = False, *, reader: Reader | None = None, ask: As
                         if gated and (not result.about_group or stale or passing):
                             note(article.source, article.url, "relevance-gate",
                                  ("dated before the window: " if stale else "")
-                                 + ("group named once, after the opening: " if passing else "")
+                                 + ("group named only in one late passage: " if passing else "")
                                  + "main event: " + (result.event or "?") + " | group: " + (result.reason or "?"))
                             continue
                         note(article.source, article.url, "kept", f"{len(result.summary)} verified sentences")
