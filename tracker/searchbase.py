@@ -185,6 +185,10 @@ def run(gold: Gold, tool: dict, model: str, day: date, days: int, negatives: lis
     out.mkdir(parents=True, exist_ok=True)
     for n in range(samples):
         answer = ask_grounded(model, question, user_agent)
+        if not stories(answer):
+            # A broken response (run 47948563219: the answer "0", no searches) is not the search's
+            # best effort; ask once more before scoring it.
+            answer = ask_grounded(model, question, user_agent)
         result = score(gold, stories(answer), start, day, negatives, user_agent=user_agent)
         (out / f"search-sample-{n + 1}.json").write_text(json.dumps(
             {"question": question, "answer": answer.text, "chunks": answer.chunks, "queries": answer.queries,

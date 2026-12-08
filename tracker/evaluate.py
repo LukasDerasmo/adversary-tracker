@@ -122,11 +122,13 @@ def evaluate(gold: Gold, db_path: Path, negatives: list[re.Pattern], draft: Path
     for a in articles:
         text = (a["title"] or "") + "\n" + (a["body"] or "")
         listed = [s.id for s in gold.stories if norm_url(a["url"]) in s.urls]
-        # A hand label outranks a keyword match: the independent review of run 47944104804 found
-        # explainers and restatements credited to gold stories only because they named the campaign.
+        # A hand label outranks a keyword match: the independent reviews of runs 47944104804 and
+        # 47948563219 found explainers, restatements and articles quoting an earlier report credited
+        # to gold stories only because they named the campaign. A labeled article counts for a story
+        # only if the story lists its URL.
         label = gold.labels.get(norm_url(a["url"]))
         keyword = [s.id for s in gold.stories if s.id not in listed and s.matches("", text)]
-        story_of[a["id"]] = listed + ([] if label is not None and not label.get("relevant") else keyword)
+        story_of[a["id"]] = listed + ([] if label is not None else keyword)
     kept_stories = {sid for ids in story_of.values() for sid in ids}
     rows, relevant, unlabeled, negative_hits = [], 0, [], []
     for a in articles:

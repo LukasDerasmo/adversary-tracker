@@ -97,6 +97,13 @@ def abused_service(value: str) -> bool:
 PLACEHOLDER = re.compile(r"(?:^|\.)your[-_]|(?:^|[.-])(?:example|placeholder)(?:[.-]|$)", re.I)
 
 
+# Hashes that fingerprint infrastructure, not files: TLS certificates, HTTP response bodies (Go's
+# default 404 page hashes the same on thousands of servers), JARM/JA3, favicons, page scripts.
+# Run 47948563219 listed four certificate hashes and a 404-body hash as file SHA-256s.
+FINGERPRINT = re.compile(r"certificate|\bcert\b|fingerprint|\btls\b|\bssl\b|\bjarm\b|\bja[34]s?\b|favicon"
+                         r"|body (?:sha|hash|bytes)|response body|javascript hash|\btcp/\d+", re.I)
+
+
 def noise(kind: str, raw: str, after: str, before: str = "") -> bool:
     """Text that has the shape of an indicator but isn't one, by how the article writes it."""
     if kind == "digest" and (len(set(raw.lower())) < 6 or raw.isdigit()):
@@ -119,11 +126,15 @@ def noise(kind: str, raw: str, after: str, before: str = "") -> bool:
 
 def extract(body: str, article_url: str, references: set[str] = frozenset()) -> list[Indicator]:
     found: dict[tuple[str, str], Indicator] = {}
+    fingerprints: set[str] = set()
     publisher = urlsplit(article_url).hostname or ""
     for match in PATTERN.finditer(body):
         raw = match[0]
         kind = match.lastgroup or ""
         if noise(kind, raw, body[match.end():match.end() + 4], body[max(0, match.start() - 12):match.start()]):
+            continue
+        if kind == "digest" and FINGERPRINT.search(body[max(0, match.start() - 200):match.start()]):
+            fingerprints.add(raw.lower())  # also where the same value is mentioned again later
             continue
         if kind in {"url", "domain"} and reference_host(raw, references):
             continue
@@ -156,6 +167,7 @@ def extract(body: str, article_url: str, references: set[str] = frozenset()) -> 
         elif kind == "cve":
             value = value.upper()
         found.setdefault((kind, value), Indicator(kind, value, raw, match.start()))
+    found = {k: i for k, i in found.items() if i.raw.lower() not in fingerprints}
     # An article that defangs its indicators writes the plain links it keeps as citations and
     # bylines ("Read the full report at rapid7.com", "Originally published at ...").
     if any(defanged(i.raw) for i in found.values()):

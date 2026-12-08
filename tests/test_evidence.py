@@ -447,3 +447,12 @@ def test_a_main_event_dated_well_before_the_window_is_not_recent(event, stale):
     from datetime import date
     from tracker.analysis import stale_event
     assert stale_event(event, date(2026, 11, 7)) is stale
+
+
+def test_infrastructure_fingerprints_are_not_file_hashes():
+    cert, body, payload = "0123456789abcdef" * 4, "fedcba9876543210" * 4, "13579bdf02468ace" * 4
+    filler = "The operator reused the same staging server across several weeks of activity. " * 3
+    text = (f"Certificate SHA-256:\n{cert}\nBody SHA-256:\n{body}\n{filler}The dropper's SHA-256 is {payload}. "
+            f"{filler}A later scan matched {cert} again.")
+    hashes = {i.value for i in extract(text, URL) if i.kind == "sha256"}
+    assert hashes == {payload}

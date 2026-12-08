@@ -101,7 +101,17 @@ def run(cfg: Config, dry: bool = False, *, reader: Reader | None = None, ask: As
                     tally["bad"].add(tally["calls"])
                     tally["issues"].append((kind, url, detail))
                 try:
-                    return tally, analyze(article, cfg, ask_counted, catalog, note_issue), None
+                    result = analyze(article, cfg, ask_counted, catalog, note_issue)
+                    # Search hits and learned-term-only matches are kept only if a second, independent
+                    # reading agrees they are about the group: one reading's verdict on the same page
+                    # flipped between runs (Latin Times: rejected in 47944104804, kept in 47948563219).
+                    if result and result.about_group and (article.source == discovery.NAME or not article.aliases):
+                        second = analyze(article, cfg, ask_counted, catalog, note_issue)
+                        if second is not None and not second.about_group:
+                            result = result.model_copy(update={
+                                "about_group": False, "event": "second reading: " + second.event,
+                                "reason": second.reason})
+                    return tally, result, None
                 except RuntimeError as exc:
                     return tally, None, exc
 

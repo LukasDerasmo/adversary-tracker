@@ -194,3 +194,31 @@ def test_indicators_are_kept_only_where_the_group_is_the_main_actor(cfg, reader,
     run(cfg, ask=ask, reader=reader, now=DATE)
     db = sqlite3.connect(cfg.database)
     assert bool(db.execute("SELECT COUNT(*) FROM iocs").fetchone()[0]) is expected
+
+
+@pytest.mark.parametrize("second_role,kept", [("main actor", 1), ("background or example only", 0)])
+def test_a_gated_article_needs_a_second_reading_to_agree(cfg, reader, monkeypatch, second_role, kept):
+    from tracker import terms
+    readings = []
+    def ask(system, payload, schema=None):
+        if "sentences" not in json.loads(payload):
+            return fake_ask(system, payload, schema)
+        readings.append(payload)
+        role = "main actor" if len(readings) == 1 else second_role
+        return json.dumps(dict(article_json(), role=role))
+    cfg.aliases, cfg.group_name = ["Not In The Text"], "Absent Group"
+    monkeypatch.setattr(terms, "from_cache", lambda path, names: {"fictional analyst": "test provenance"})
+    run(cfg, reader=reader, ask=ask, now=DATE)
+    with closing(connect(cfg.database, True)) as db:
+        assert db.execute("SELECT COUNT(*) FROM articles").fetchone()[0] == kept
+    assert len(readings) == 2
+
+
+def test_a_configured_source_naming_an_alias_gets_one_reading(cfg, reader):
+    readings = []
+    def ask(system, payload, schema=None):
+        if "sentences" in json.loads(payload):
+            readings.append(payload)
+        return fake_ask(system, payload, schema)
+    run(cfg, reader=reader, ask=ask, now=DATE)
+    assert len(readings) == 1
