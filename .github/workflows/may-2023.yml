@@ -1,86 +1,41 @@
 name: May 2023 historical report
-# On eval branches this file runs the eval (eval.yml can only be dispatched once it is on main).
-# A live collection into a scratch database, scored against a gold file. Runs on any branch.
-# It never commits, pushes or opens pull requests; everything it produces is an artifact.
-on:
-  workflow_dispatch:
-    inputs:
-      gold:
-        description: Gold file (its group and aliases are used for this run)
-        type: string
-        default: eval/gold/lazarus.yaml
-      lookback_days:
-        description: Window in days (1-90)
-        type: string
-        default: '30'
-
+on: workflow_dispatch
 permissions:
   contents: read
-
-concurrency:
-  group: tracker-eval-${{ github.ref_name }}-${{ inputs.gold }}
-  cancel-in-progress: false
-
 jobs:
-  eval:
+  report:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      PYTHONUTF8: '1'
-      OUT: /tmp/tracker-eval
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.11'
-          cache: pip
       - run: python -m pip install -r requirements.txt
-      - name: Tests (offline)
-        run: python -m pytest -q 2>&1 | tee pytest.txt
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .cache
-          key: eval-cache-${{ runner.os }}-${{ github.run_id }}
-          restore-keys: eval-cache-${{ runner.os }}-
-      - name: Collect and analyze into a scratch database
+      - name: Run historical collection
+        shell: python
         env:
-          BRAVE_SEARCH_API_KEY: ${{ secrets.BRAVE_SEARCH_API_KEY }}
+          PYTHONPATH: .
           GEMINI_API_KEY: ${{ secrets.SHUSH }}
-          GOLD: ${{ inputs.gold }}
-          LOOKBACK: ${{ inputs.lookback_days }}
-          TRACKER_MODEL_LOG: /tmp/tracker-eval/model-responses.jsonl
         run: |
-          set -o pipefail
-          mkdir -p "$OUT"
-          start=$(date +%s)
-          python -m tracker run --database "$OUT/tracker.db" --drafts "$OUT/drafts" \
-            --terms-from "$GOLD" --lookback-days "$LOOKBACK" 2>&1 | tee "$OUT/run.log"
-          echo "Wall time: $(( $(date +%s) - start ))s" | tee -a "$OUT/run.log"
-      - name: Score against the gold file
-        if: always()
-        env:
-          GOLD: ${{ inputs.gold }}
-        run: |
-          shopt -s nullglob
-          draft=("$OUT"/drafts/*.md); funnel=("$OUT"/funnel-*.jsonl)
-          python -m tracker eval --gold "$GOLD" --db "$OUT/tracker.db" --out "$OUT/results" \
-            ${draft:+--draft "${draft[0]}"} ${funnel:+--funnel "${funnel[0]}"} | tee "$OUT/scorecard.md"
-          cat "$OUT/scorecard.md" >> "$GITHUB_STEP_SUMMARY"
-          cp pytest.txt "$OUT/"
-      - name: Plain LLM search, same question and gold file
-        if: always()
-        env:
-          GEMINI_API_KEY: ${{ secrets.SHUSH }}
-          GOLD: ${{ inputs.gold }}
-          LOOKBACK: ${{ inputs.lookback_days }}
-        run: |
-          shopt -s nullglob
-          draft=("$OUT"/drafts/*.md)
-          python -m tracker versus-search --gold "$GOLD" --db "$OUT/tracker.db" --days "$LOOKBACK"             --out "$OUT/versus" ${draft:+--draft "${draft[0]}"} | tee "$OUT/versus.md"
-          cat "$OUT/versus.md" >> "$GITHUB_STEP_SUMMARY"
+          from datetime import UTC, datetime
+          from pathlib import Path
+          import logging
+          from tracker.config import read_config, Source
+          from tracker.pipeline import run
+          logging.basicConfig(level=logging.INFO)
+          cfg = read_config()
+          cfg.database = Path('historical/tracker.db')
+          cfg.draft_directory = Path('historical')
+          cfg.lookback_days = 31
+          # The two hardcoded sources are Volt Typhoon articles. config.yaml
+          # currently tracks Lazarus Group, so without this override neither
+          # article matches any alias and the run keeps 0 articles.
+          cfg.group_name = 'Volt Typhoon'
+          cfg.aliases = ['Volt Typhoon', 'DEV-0391', 'UNC3236']
+          cfg.sources = [Source(name='Microsoft', kind='article', url='https://www.microsoft.com/en-us/security/blog/2023/05/24/volt-typhoon-targets-us-critical-infrastructure-with-living-off-the-land-techniques/'), Source(name='The Record', kind='article', url='https://therecord.media/chinese-hackers-behind-guam-hack-targeting-us-for-years')]
+          run(cfg, now=datetime(2023,5,31,23,59,59,tzinfo=UTC))
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: eval-${{ github.run_id }}
-          path: /tmp/tracker-eval/
-          retention-days: 30
+          name: may-2023-report
+          path: historical/
+          if-no-files-found: error
