@@ -16,7 +16,6 @@ NAME = "Brave Search"
 # The news index returns dated articles; the web index returned undated reference pages
 # (Wikipedia, wikis, actor profiles) that every alias matches.
 ENDPOINT = "https://api.search.brave.com/res/v1/news/search"
-CONTEXT = "hackers"
 log = logging.getLogger(__name__)
 
 
@@ -34,18 +33,42 @@ def public_host(url: str) -> str:
     return host
 
 
-def queries(group: str, aliases: list[str], cap: int) -> list[str]:
-    """Group name first, then aliases in config order. A term already inside an earlier one
-    ("Lazarus" in "Lazarus Group") adds nothing. A lone word ("Andariel", "Plutonium") also names
-    games, shows and chemistry, so it gets a cyber context word."""
-    chosen: list[str] = []
-    for term in [group, *aliases]:
+# Hosts whose pages are never threat reporting: encyclopedias, video, social, stores, games.
+# Search hits on them were all noise (Lazarus of Bethany, Cronos: Lazarus, Star Wars, Glock G34).
+BLOCKED_HOSTS = {"wikipedia.org", "wikimedia.org", "youtube.com", "youtu.be", "x.com", "twitter.com",
+                 "reddit.com", "facebook.com", "instagram.com", "tiktok.com", "linkedin.com",
+                 "steampowered.com", "epicgames.com", "imdb.com", "fandom.com", "britannica.com",
+                 "boardgamegeek.com", "opencritic.com", "amazon.com", "ebay.com", "pinterest.com"}
+
+
+def blocked(host: str) -> bool:
+    host = host.lower().rstrip(".")
+    return (host.endswith(".wiki") or "wiki" in host.split(".")[0]
+            or any(host == b or host.endswith("." + b) for b in BLOCKED_HOSTS))
+
+
+MITRE_ID = re.compile(r"G\d{4}", re.I)
+CODE_NAME = re.compile(r"[A-Za-z]+-?\d+")  # APT38, TA444, UNC4899, DEV-0391
+CAMEL = re.compile(r"[A-Z][a-z]+[A-Z]\w*")  # BlueNoroff, TraderTraitor
+
+
+def searchable(term: str) -> bool:
+    """Names distinctive enough to search on their own. A bare dictionary word ("Lazarus",
+    "Plutonium", "Stonefly") returns Bible pages, chemistry and video games, and a MITRE group ID
+    ("G0032") returns gun listings. Those still count when they appear in a fetched article."""
+    if MITRE_ID.fullmatch(term):
+        return False
+    return len(term.split()) > 1 or bool(CODE_NAME.fullmatch(term) or CAMEL.fullmatch(term))
+
+
+def queries(cfg: Config) -> list[str]:
+    terms: dict[str, str] = {}
+    for term in [cfg.group_name, *cfg.aliases]:
         term = " ".join(term.split())
-        folded = term.casefold()
-        if not term or any(re.search(r"(?<!\w)" + re.escape(folded) + r"(?!\w)", c.casefold()) for c in chosen):
-            continue
-        chosen.append(term)
-    return [f'"{t}" {CONTEXT}' if re.fullmatch(r"[^\W\d_]+", t) else f'"{t}"' for t in chosen[:cap]]
+        if term and searchable(term):
+            terms.setdefault(term.casefold(), term)
+    # Quoted, so "Hidden Cobra" means the group and not snakes.
+    return [f'"{t}"' for t in terms.values()]
 
 
 def published(value: object) -> datetime | None:
@@ -68,17 +91,17 @@ def discover(cfg: Config, now: datetime | None = None) -> tuple[dict[str, dateti
     window = freshness(now - timedelta(days=cfg.lookback_days), now)
     results: dict[str, datetime | None] = {}
     errors: list[str] = []
-    cap = min(10, cfg.brave_max_searches)
+    cap = cfg.brave_max_searches
     # Count retries against the request budget as well.
     remaining = cap
-    for query in queries(cfg.group_name, cfg.aliases, cap):
+    for term in queries(cfg)[:cap]:
         for attempt in range(2):
             if not remaining:
                 return results, errors
             remaining -= 1
             try:
                 resp = requests.get(ENDPOINT, headers={"Accept": "application/json", "X-Subscription-Token": key},
-                                    params={"q": query, "count": cfg.brave_results_per_search,
+                                    params={"q": term, "count": cfg.brave_results_per_search,
                                             "freshness": window, "spellcheck": "false"},
                                     timeout=15, allow_redirects=False)
                 status = resp.status_code
@@ -93,7 +116,8 @@ def discover(cfg: Config, now: datetime | None = None) -> tuple[dict[str, dateti
                 if not isinstance(hits, list):
                     raise ValueError("invalid results")
                 for hit in hits[:cfg.brave_results_per_search]:
-                    if isinstance(hit, dict) and isinstance(hit.get("url"), str):
+                    if (isinstance(hit, dict) and isinstance(hit.get("url"), str)
+                            and not blocked(urlsplit(hit["url"]).hostname or "")):
                         results.setdefault(hit["url"].split("#", 1)[0], published(hit.get("page_age")))
             except (requests.RequestException, ValueError, AttributeError):
                 errors.append("search request or response unavailable")

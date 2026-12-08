@@ -59,6 +59,9 @@ def offline(monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", blocked)
     monkeypatch.delenv("BRAVE_SEARCH_API_KEY", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    # Treat every CVE as published unless a test says otherwise.
+    from tracker import cves
+    monkeypatch.setattr(cves, "lookup", lambda cve, user_agent: True)
 
 
 @pytest.fixture

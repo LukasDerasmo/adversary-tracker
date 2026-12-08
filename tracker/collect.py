@@ -33,6 +33,17 @@ def url_key(url: str) -> str:
     return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path or "/", urlencode(query), ""))
 
 
+# A page found by web search counts only if it reads as threat reporting. Two different terms,
+# so one passing "hack" in a game review isn't enough.
+CONTEXT = re.compile(r"(?i)\b(malware|threat actors?|APT\d*|hack(?:er|ers|ing|ed)|cyber\w*|ransomware|phishing|"
+                     r"exploit\w*|vulnerabilit\w+|backdoor|espionage|intrusions?|state-sponsored|North Korea\w*|"
+                     r"DPRK|China-nexus|Russia-nexus|Iran-nexus|indicators of compromise|IOCs?|C2|command[- ]and[- ]control)\b")
+
+
+def threat_context(text: str) -> bool:
+    return len({m.casefold() for m in CONTEXT.findall(text)}) >= 2
+
+
 def match_aliases(text: str, names: list[str]) -> list[str]:
     haystack = normalized(text)
     return [name for name in dict.fromkeys(names) if name.strip() and re.search(
@@ -239,11 +250,11 @@ def read_article(source: Source, item: Entry, reader: Reader, names: list[str]) 
 
 
 def strong_match(found: list[str], group: str) -> bool:
-    """Search results come from anywhere, so one alias alone is not enough: "Lazarus" names a
-    Bible figure, a TV series and a game; "Guardians of Peace" appears in Star Wars. Require the
-    group name, or two aliases where neither is just part of the other."""
+    """Search results come from anywhere, so an ambiguous alias alone is not enough: "Lazarus"
+    names a Bible figure, a TV series and a game. Keep the hit if it names the group, a
+    distinctive alias (TraderTraitor, Jade Sleet), or two different aliases."""
     folded = [n.casefold() for n in found]
-    if group.casefold() in folded:
+    if group.casefold() in folded or any(discovery.searchable(n) for n in found):
         return True
     distinct = [n for n in folded if not any(n != o and re.search(r"(?<!\w)" + re.escape(n) + r"(?!\w)", o)
                                              for o in folded)]
@@ -271,6 +282,8 @@ def collect(cfg: Config, reader: Reader, seen: Seen, now: datetime) -> tuple[lis
                 try:
                     source = configured
                     if source is None:
+                        if discovery.blocked(urlsplit(item.url).hostname or ""):
+                            continue
                         host = discovery.public_host(item.url)
                         source = Source(name=discovery.NAME, url=f"https://{host}", kind="article")
                     if not allowed_url(item.url, source.hosts):
@@ -304,6 +317,10 @@ def collect(cfg: Config, reader: Reader, seen: Seen, now: datetime) -> tuple[lis
                         continue
                     row.collected += 1
                     if not article.aliases:
+                        continue
+                    if configured is None and not threat_context(article.title + "\n" + article.body):
+                        row.weak += 1
+                        log.info("%s | not threat reporting | %s", row.source, key)
                         continue
                     if configured is None and not strong_match(article.aliases, cfg.group_name):
                         row.weak += 1

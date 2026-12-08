@@ -12,13 +12,6 @@ def test_freshness_is_the_exact_window():
     assert discovery.freshness(DATE - timedelta(days=30), DATE) == "2026-11-06to2026-12-06"
 
 
-def test_queries_skip_covered_terms_and_qualify_lone_words():
-    aliases = ["Lazarus", "TraderTraitor", "Jade Sleet", "APT38", "lazarus group", "Andariel"]
-    assert discovery.queries("Lazarus Group", aliases, 10) == [
-        '"Lazarus Group"', '"TraderTraitor" hackers', '"Jade Sleet"', '"APT38"', '"Andariel" hackers']
-    assert len(discovery.queries("Group", [f"Alias {i}" for i in range(15)], 10)) == 10
-
-
 def test_missing_key(cfg, caplog):
     with caplog.at_level("INFO"):
         assert discovery.discover(cfg) == ({}, [])
@@ -41,6 +34,7 @@ def setup_api(monkeypatch, replies):
 def test_order_cap_dedup_and_metadata(cfg, monkeypatch):
     cfg.brave_max_searches = 20
     cfg.aliases = [cfg.group_name.upper(), *[f"Alias {i}" for i in range(15)]]
+    cfg.brave_max_searches = 10
     hit = {"url":"https://publisher.org/story#section", "title":"Report", "page_age": "2026-12-05T08:00:00"}
     get = setup_api(monkeypatch, [response(200, [hit])] * 10)
     links, errors = discovery.discover(cfg, DATE)
@@ -72,13 +66,64 @@ def test_fetched_publisher_text_controls_match(cfg, monkeypatch):
     setup_api(monkeypatch, [response(200, [{"url": url, "title": "Volt Typhoon", "description": "Volt Typhoon",
                                              "page_age": "2026-12-05T08:00:00"} for url in (first, second)])])
     monkeypatch.setattr(discovery, "public_host", lambda url: domain)
-    template = "<main><h1>Independent report</h1><p>{} published an extended review of changes to infrastructure across several networks.</p></main>"
+    template = ('<meta property="article:published_time" content="2026-12-05T10:00:00+00:00">'
+                "<main><h1>Independent report</h1><p>{} published an extended review of malware and "
+                "espionage activity across several networks.</p></main>")
     reader = FakeReader({first: template.format("Researchers").encode(),
                          second: template.format("Volt Typhoon").encode()})
     articles, rows = collect(cfg, reader, Seen(), DATE)
     assert [a.url for a in articles] == [second]
     assert articles[0].source == "Brave Search"
     assert (rows[-1].listed, rows[-1].collected, rows[-1].matched) == (2, 2, 1)
+
+
+@pytest.mark.parametrize("term,expected", [
+    ("Lazarus Group", True), ("Hidden Cobra", True), ("APT38", True), ("TA444", True), ("UNC4899", True),
+    ("DEV-0391", True), ("BlueNoroff", True), ("TraderTraitor", True),
+    ("Lazarus", False), ("Plutonium", False), ("Copernicium", False), ("Stonefly", False), ("G0032", False)])
+def test_searchable(term, expected):
+    assert discovery.searchable(term) is expected
+
+
+def test_queries_are_quoted_and_skip_ambiguous_names(cfg):
+    cfg.group_name, cfg.aliases = "Lazarus Group", ["Lazarus", "Hidden Cobra", "G0032", "APT38", "lazarus group"]
+    assert discovery.queries(cfg) == ['"Lazarus Group"', '"Hidden Cobra"', '"APT38"']
+
+
+@pytest.mark.parametrize("host,expected", [
+    ("en.wikipedia.org", True), ("www.youtube.com", True), ("cronoslazaruswiki.wiki", True),
+    ("stardewvalleywiki.com", True), ("store.steampowered.com", True),
+    ("unit42.paloaltonetworks.com", False), ("thehackernews.com", False), ("securelist.com", False)])
+def test_blocked_hosts(host, expected):
+    assert discovery.blocked(host) is expected
+
+
+def search_page(body, dated=True):
+    meta = '<meta property="article:published_time" content="2026-12-05T10:00:00+00:00">' if dated else ""
+    return f"{meta}<main><h1>Story</h1><p>{body}</p></main>".encode()
+
+
+@pytest.mark.parametrize("html", [
+    # Reference page with no publication date (encyclopedia, actor profile).
+    search_page("Volt Typhoon is a state-sponsored hacking group known for espionage and malware.", dated=False),
+    # Dated, names the group, but isn't threat reporting.
+    search_page("Volt Typhoon is the new expansion for a racing game, out this week on consoles."),
+])
+def test_search_hits_need_date_and_threat_context(cfg, monkeypatch, html):
+    url = "https://publisher.org/story"
+    cfg.brave_max_searches = 1
+    setup_api(monkeypatch, [response(200, [{"url": url, "title": "x"}])])
+    monkeypatch.setattr(discovery, "public_host", lambda u: "publisher.org")
+    articles, _ = collect(cfg, FakeReader({url: html}), Seen(), DATE)
+    assert articles == []
+
+
+def test_blocked_hits_are_never_fetched(cfg, monkeypatch):
+    cfg.brave_max_searches = 1
+    setup_api(monkeypatch, [response(200, [{"url": "https://en.wikipedia.org/wiki/Lazarus_Group"}])])
+    reader = FakeReader({})
+    assert collect(cfg, reader, Seen(), DATE)[0] == []
+    assert not any("wikipedia" in u for u in reader.visited)
 
 
 def page(text: str, date: str = '<meta property="article:published_time" content="2026-12-05T08:00:00+00:00">') -> bytes:
@@ -99,7 +144,7 @@ def test_search_hits_need_a_date_and_more_than_one_ambiguous_alias(cfg, monkeypa
         urls["wiki"]: page("The Lazarus Group is a cybercrime group." + filler, date=""),
         urls["game"]: page("Cronos: Lazarus expands the story of the Warden." + filler),
         urls["jedi"]: page("The Jedi were guardians of peace in the galaxy." + filler),
-        urls["news"]: page("Andariel and Jade Sleet targeted defense contractors." + filler),
+        urls["news"]: page("Andariel and Jade Sleet targeted defense contractors with malware and phishing." + filler),
         urls["profile"]: page("Lazarus abused a driver." + filler, date=""),
     })
     articles, rows = collect(cfg, reader, Seen(), DATE)
