@@ -142,6 +142,7 @@ labels:
   - {url: "https://cryptonews.net/news/security/33843010/", relevant: true, note: "BitOK traces 540 transactions to TraderTraitor"}
   - {url: "https://www.kucoin.com/news/flash/north-korean-hackers-show-office-worker-patterns-active-tuesday-to-friday", relevant: true, note: "BitOK analysis of TraderTraitor laundering timing"}
   - {url: "https://filigran.io/blog/tracing-the-binance-heist-with-the-opencti-investigation-graph", relevant: true, note: "investigation of TraderTraitor infrastructure in the Binance heist"}
+  - {url: "https://crypto.news/binance-hacker-eth-transfer-unfrozen-funds/", relevant: true, note: "laundering moves of the stolen Binance funds, attributed to Lazarus Group (run 47993620054)"}
   - {url: "https://www.koreatimes.co.kr/opinion/20261207/kim-jong-un-is-counting-on-us-not-to-flinch", relevant: true, note: "op-ed centered on TraderTraitor's thefts (commentary counts, as in the Volt Typhoon gold)"}
   # Run 47940218790: weekly roundup whose Lazarus item is court orders served on the wallets holding
   # the stolen funds (ADGM orders 11-18, served 12-01) and the DOJ forfeiture claim (11-23).
