@@ -462,8 +462,10 @@ LEAD = "Blockaid reported an exploit that drained a lending protocol on Sunday. 
 @pytest.mark.parametrize("text,passing", [
     (LEAD + "In October, thieves tied to TraderTraitor drained Binance.", True),  # once, late: context
     ("TraderTraitor drained Binance. " + LEAD, False),  # once, in the opening
-    (LEAD + "TraderTraitor, also called Lazarus Group, drained Binance; Lazarus laundered it.", False),
+    (LEAD + "TraderTraitor drained Binance. " + LEAD * 2 + "Lazarus laundered it.", False),  # named across the story
     (LEAD + "Analysts tied the theft to Lazarus Group.", True),  # "Lazarus" inside "Lazarus Group" is one mention
+    (LEAD + "The FBI blamed TraderTraitor, also tracked as Lazarus Group. Prices fell.", True),  # one sentence
+    (LEAD + "The FBI blamed TraderTraitor. Lazarus Group stole $1.5B before.", True),  # one passage
     (LEAD, False)])
 def test_a_group_named_once_after_the_opening_is_a_passing_mention(text, passing):
     from tracker.collect import passing_mention
