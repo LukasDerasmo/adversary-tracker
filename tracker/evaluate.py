@@ -16,7 +16,7 @@ import yaml
 
 from . import cves
 from .indicators import abused_service
-from .report import slug
+from .report import arrange, slug
 
 TARGETS = {"recall": 0.80, "precision": 0.90, "error_rate": 0.15, "runtime_min": 15, "brave": 20}
 
@@ -108,6 +108,9 @@ def evaluate(gold: Gold, db_path: Path, negatives: list[re.Pattern], draft: Path
                           f"WHERE a.run IN ({marks})", run_ids).fetchall()
         problems = [p for r in runs for p in json.loads(r["errors"] or "[]")]
         claims = [c for r in runs for c in json.loads(r["claims"] or "[]")]
+        # Score What's New as the draft shows it: passing mentions are listed there without a quote.
+        reported, _ = arrange(db, gold.group, [c for c in claims if "urls" in c], articles)
+        claims = reported + [c for c in claims if "urls" not in c]
         coverage = [c for r in runs for c in json.loads(r["coverage"] or "[]")]
         calls = sum(r["attempts"] or 0 for r in runs)
         flagged = sum(r["flagged_calls"] or 0 for r in runs)

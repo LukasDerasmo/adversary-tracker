@@ -236,3 +236,31 @@ def test_requests_the_news_index_leaves_unused_search_the_web_index(cfg, monkeyp
     assert asked == [("news", '"Volt Typhoon"'), ("news", '"Silent Train"'),
                      ("web", '"Volt Typhoon"'), ("web", '"Silent Train"')]
     assert list(found) == ["https://publisher.org/a", "https://thinktank.org/report"] and not errors
+
+
+def test_search_hits_from_research_are_read_before_syndicated_copies(cfg, monkeypatch):
+    # Draft 2026-12-08: biggo.com and coin-turk copies of the Binance story used article slots.
+    copy, research = "https://finance.biggo.com/news/1", "https://filigran.io/blog/binance-heist"
+    cfg.brave_max_searches, cfg.max_articles_per_run = 1, 1
+    cfg.sources = []
+    setup_api(monkeypatch, [response(200, [{"url": copy}, {"url": research}])])
+    monkeypatch.setattr(discovery, "public_host", lambda u: urlsplit(u).hostname)
+    text = "Andariel and Jade Sleet targeted defense contractors with malware and phishing."
+    reader = FakeReader({copy: page(text + " Copy."), research: page(text + " Research.")})
+    cfg.aliases = ["Andariel", "Jade Sleet"]
+    (article,), rows = collect(cfg, reader, Seen(), DATE)
+    assert "Research." in article.body and rows[-1].unread == 1
+
+
+@pytest.mark.parametrize("url,tier", [
+    ("https://www.justice.gov/opa/pr/x", discovery.OFFICIAL), ("https://www.ic3.gov/PSA/x", discovery.OFFICIAL),
+    ("https://filigran.io/blog/x", discovery.RESEARCH), ("https://unit42.paloaltonetworks.com/x", discovery.RESEARCH),
+    ("https://cyberscoop.com/x", discovery.PRESS), ("https://somecryptoblog.net/x", discovery.OTHER),
+    ("https://finance.biggo.com/news/x", discovery.SYNDICATION), ("https://en.coin-turk.com/x", discovery.SYNDICATION)])
+def test_source_tiers(url, tier):
+    assert discovery.source_tier(url) == tier
+
+
+def test_opinion_pages_are_recognized_by_their_path():
+    assert discovery.opinion("https://www.koreatimes.co.kr/opinion/20261207/kim-jong-un")
+    assert not discovery.opinion("https://www.koreatimes.co.kr/business/20261207/opinion-polls")

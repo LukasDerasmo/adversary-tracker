@@ -222,3 +222,50 @@ def test_a_configured_source_naming_an_alias_gets_one_reading(cfg, reader):
         return fake_ask(system, payload, schema)
     run(cfg, reader=reader, ask=ask, now=DATE)
     assert len(readings) == 1
+
+
+def test_a_story_whose_summary_never_names_the_group_is_a_passing_mention(cfg, reader):
+    def ask(system, payload, schema=None):
+        if "sentences" in json.loads(payload):
+            return json.dumps(dict(article_json(), summary=[2, 3]))  # sentence 1 is the one naming the group
+        return fake_ask(system, payload, schema)
+    text = run(cfg, ask=ask, reader=reader, now=DATE).read_text(encoding="utf-8")
+    whats_new = text.split("## What's New", 1)[1].split("\n## ", 1)[0]
+    assert "### Mentioned in passing" in whats_new and "### Volt Typhoon" not in whats_new
+    assert "T1082" not in text.split("## Outlook", 1)[0].split("## What's New", 1)[1]  # its techniques stay out too
+    assert "Auto-filled" not in text
+
+
+def test_a_story_leads_with_a_sentence_naming_the_group(cfg, reader):
+    def ask(system, payload, schema=None):
+        if "sentences" in json.loads(payload):
+            return json.dumps(dict(article_json(), summary=[2, 3, 1]))
+        return fake_ask(system, payload, schema)  # the grouping highlights summary sentence 1: SENTENCES[1]
+    text = run(cfg, ask=ask, reader=reader, now=DATE).read_text(encoding="utf-8")
+    bluf = text.split("## Bottom Line Up Front", 1)[1].split("## Key Judgments", 1)[0]
+    story = text.split("### Volt Typhoon", 1)[1]
+    assert SENTENCES[0] in bluf and SENTENCES[1] not in bluf
+    assert story.index(SENTENCES[0]) < story.index(SENTENCES[1])
+
+
+@pytest.mark.parametrize("technique_sentence,listed", [(2, False), (1, True)])
+def test_techniques_need_the_group_as_actor(cfg, reader, technique_sentence, listed):
+    # Sentence 1 names Volt Typhoon; sentence 2 doesn't. The group is one of several actors, so only a
+    # technique quoted from a sentence naming it is the group's own.
+    def ask(system, payload, schema=None):
+        if "sentences" in json.loads(payload):
+            return json.dumps(dict(article_json(), role="one of several actors in the reported event",
+                                   techniques=[{"id": "T1082", "sentence": technique_sentence}]))
+        return fake_ask(system, payload, schema)
+    text = run(cfg, ask=ask, reader=reader, now=DATE).read_text(encoding="utf-8")
+    table = text.split("| ID | Name | Sources |", 1)[1].split("## Outlook", 1)[0]
+    assert ("| T1082 | System Information Discovery |" in table) is listed
+
+
+@pytest.mark.parametrize("title,clean", [
+    ("Binance heist: Inside an OpenCTI investigation graph | Filigran", "Binance heist: Inside an OpenCTI investigation graph"),
+    ("US seizes North Korean infrastructure - The Record", "US seizes North Korean infrastructure"),
+    ("Kim Jong-un is counting on us not to flinch", "Kim Jong-un is counting on us not to flinch")])
+def test_site_names_are_stripped_from_titles(title, clean):
+    from tracker.report import clean_title
+    assert clean_title(title) == clean

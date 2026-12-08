@@ -317,7 +317,9 @@ def collect(cfg: Config, reader: Reader, seen: Seen, now: datetime,
                 row.requests = discovery.last_requests
                 row.errors.extend(errors)
                 # Search titles are not publisher evidence; Brave's publication date is a first filter.
-                items = [Entry(url, published=stamp) for url, stamp in hits.items()]
+                # Read the best sources first, so syndicated copies only take article slots left over.
+                items = sorted((Entry(url, published=stamp) for url, stamp in hits.items()),
+                               key=lambda e: discovery.source_tier(e.url))
             row.listed = len(items)
             for item in items:
                 note(row.source, item.url, "discovered")

@@ -470,3 +470,29 @@ LEAD = "Blockaid reported an exploit that drained a lending protocol on Sunday. 
 def test_a_group_named_once_after_the_opening_is_a_passing_mention(text, passing):
     from tracker.collect import passing_mention
     assert passing_mention(text, ["TraderTraitor", "Lazarus Group", "Lazarus"]) is passing
+
+
+def test_wallet_addresses_are_indicators_when_their_checksum_holds():
+    text = ("The attacker moved funds to 0x742d35Cc6634C0532925a3b844Bc454e4438f44e, "
+            "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa, bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq and "
+            "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t. Typos: 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNb, "
+            "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdr, 0x0000000000000000000000000000000000000000. "
+            "The loader's MD5 is 1a2b3c4d5e6f7a8b9c1d2e3f4a5b6c7d.")
+    found = {(i.kind, i.value) for i in extract(text, URL)}
+    assert found == {("eth", "0x742d35cc6634c0532925a3b844bc454e4438f44e"),
+                     ("btc", "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"),
+                     ("btc", "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"),
+                     ("tron", "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"),
+                     ("md5", "1a2b3c4d5e6f7a8b9c1d2e3f4a5b6c7d")}
+    assert all(i.raw in text for i in extract(text, URL))
+
+
+@pytest.mark.parametrize("text,kept", [
+    ("Data from mempool.space shows the wallet emptied, according to en.coinotag.com.", set()),
+    ("Researchers at quietnews-desk.org first reported the theft.", set()),  # a plain venue, not infrastructure
+    ("The implant beacons to the C2 server at update-check-cdn.net every hour.", {"update-check-cdn[.]net"}),
+    ("Indicators of compromise\nupdate-check-cdn.net\nwallet-sync.org", {"update-check-cdn[.]net", "wallet-sync[.]org"}),
+    ("The C2 domain was en.coinotag[.]com.", set()),  # a news site stays out even when written as an indicator
+])
+def test_plain_domains_count_only_when_presented_as_infrastructure(text, kept):
+    assert {i.value for i in extract(text, URL) if i.kind == "domain"} == kept

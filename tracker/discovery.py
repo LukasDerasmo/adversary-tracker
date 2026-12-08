@@ -57,6 +57,61 @@ def blocked(host: str) -> bool:
             or any(host == b or host.endswith("." + b) for b in BLOCKED_HOSTS | AGGREGATOR_HOSTS))
 
 
+# How much a source's own word counts, best first. Used to order a story's sources in the draft and
+# to read search results: draft 2026-12-08 listed a biggo.com copy first and the FBI attribution
+# ninth, and syndicated copies of the Binance story used search slots ahead of other reporting.
+OFFICIAL, RESEARCH, PRESS, OTHER, SYNDICATION = range(5)
+TIER_NAMES = {OFFICIAL: "official", RESEARCH: "research", PRESS: "press", OTHER: "other", SYNDICATION: "syndication"}
+GOVERNMENT = re.compile(r"\.(?:gov|mil)(?:\.[a-z]{2})?$|\.go\.kr$|\.go\.jp$|\.gc\.ca$|(?:^|\.)europa\.eu$|(?:^|\.)ic3\.gov$")
+RESEARCH_HOSTS = {
+    "unit42.paloaltonetworks.com", "paloaltonetworks.com", "microsoft.com", "talosintelligence.com", "ahnlab.com",
+    "securelist.com", "kaspersky.com", "cloud.google.com", "mandiant.com", "proofpoint.com", "security.com",
+    "broadcom.com", "recordedfuture.com", "welivesecurity.com", "eset.com", "sentinelone.com", "crowdstrike.com",
+    "jamf.com", "checkpoint.com", "trendmicro.com", "fortinet.com", "volexity.com", "huntress.com", "zscaler.com",
+    "elastic.co", "lumen.com", "arcticwolf.com", "cyfirma.com", "rapid7.com", "sophos.com", "group-ib.com",
+    "genians.co.kr", "hauri.co.kr", "safebreach.com", "cloudsecurityalliance.org", "filigran.io",
+    "chainalysis.com", "elliptic.co", "trmlabs.com", "arkm.com", "arkhamintelligence.com", "bitok.org",
+    "slowmist.com", "certik.com", "hacken.io", "cyvers.ai", "blockaid.io", "zachxbt.com", "mitre.org",
+}
+PRESS_HOSTS = {
+    "thehackernews.com", "bleepingcomputer.com", "therecord.media", "securityweek.com", "cyberscoop.com",
+    "theregister.com", "darkreading.com", "securityaffairs.com", "helpnetsecurity.com", "infosecurity-magazine.com",
+    "bankinfosecurity.com", "wired.com", "techcrunch.com", "arstechnica.com", "reuters.com", "bloomberg.com",
+    "apnews.com", "nytimes.com", "washingtonpost.com", "wsj.com", "ft.com", "bbc.com", "bbc.co.uk",
+    "theguardian.com", "cnn.com", "cnbc.com", "latimes.com", "koreatimes.co.kr", "koreaherald.com", "yna.co.kr",
+    "nknews.org", "coindesk.com", "theblock.co", "decrypt.co", "dlnews.com", "cointelegraph.com", "techtimes.com",
+}
+SYNDICATION_HOSTS = {
+    "biggo.com", "coin-turk.com", "cryptonews.net", "journalarta.com", "kucoin.com", "tradingview.com",
+    "mallory.ai", "msn.com", "yahoo.com", "investing.com", "binance.com", "bitget.com", "mexc.com", "gate.io",
+    "htx.com", "coinmarketcap.com", "cryptorank.io", "blockchain.news", "odaily.news", "panewslab.com",
+    "coinotag.com", "bitrue.com", "cryptopolitan.com", "coingape.com", "thecurrencyanalytics.com",
+}
+OPINION = re.compile(r"/(?:opinion|opinions|op-ed|oped|column|columns|columnists?|commentary|editorials?)/", re.I)
+
+
+def _under(host: str, hosts: set[str]) -> bool:
+    return any(host == h or host.endswith("." + h) for h in hosts)
+
+
+def source_tier(url: str) -> int:
+    """OFFICIAL (government) < RESEARCH (vendors, chain analytics) < PRESS < OTHER < SYNDICATION."""
+    host = (urlsplit(url).hostname or "").lower().rstrip(".")
+    if GOVERNMENT.search(host):
+        return OFFICIAL
+    if _under(host, RESEARCH_HOSTS):
+        return RESEARCH
+    if _under(host, PRESS_HOSTS):
+        return PRESS
+    if _under(host, SYNDICATION_HOSTS):
+        return SYNDICATION
+    return OTHER
+
+
+def opinion(url: str) -> bool:
+    return OPINION.search(urlsplit(url).path or "") is not None
+
+
 MITRE_ID = re.compile(r"G\d{4}", re.I)
 CODE_NAME = re.compile(r"[A-Za-z]+-?\d+")  # APT38, TA444, UNC4899, DEV-0391
 CAMEL = re.compile(r"[A-Z][a-z]+[A-Z]\w*")  # BlueNoroff, TraderTraitor

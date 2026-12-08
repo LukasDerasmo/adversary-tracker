@@ -1,4 +1,5 @@
 """Recognize visible text. Never resolve, request, or visit indicator values."""
+import hashlib
 import ipaddress
 import re
 from dataclasses import dataclass
@@ -18,7 +19,57 @@ PATTERN = re.compile(
     rf"|(?<![\w.-])(?P<ipv4>{V4})(?![\w-]|\.\d)"
     rf"|(?<![\w.@-])(?P<domain>{DOMAIN})(?![\w-]|\.[a-z0-9])"
     r"|(?<![\w-])(?P<cve>CVE-\d{4}-\d{4,})(?![\w-])"
-    r"|(?<![\w])(?P<digest>[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32})(?![\w])", re.I)
+    r"|(?<![\w])(?P<digest>[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32})(?![\w])"
+    # Crypto wallets, the indicators of a heist. Each shape is confirmed by its checksum below, so a
+    # word or number that merely looks like an address is dropped. Hashes are matched first.
+    r"|(?<![\w])(?P<eth>0x[0-9a-f]{40})(?![0-9a-z])"
+    # The pattern is case-insensitive, so Base58 shapes accept every letter; base58check() rejects 0, O, I and l.
+    r"|(?<![\w])(?P<btc>bc1[02-9ac-hj-np-z]{11,71}|[13][1-9a-z]{25,34})(?![\w])"
+    r"|(?<![\w])(?P<tron>T[1-9a-z]{33})(?![\w])", re.I)
+WALLETS = {"eth", "btc", "tron"}
+BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+BECH32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+
+
+def base58check(address: str, versions: set[int]) -> bool:
+    """A Base58Check address (Bitcoin 1.../3..., TRON T...): 25 bytes whose last 4 are a double SHA-256 checksum."""
+    number = 0
+    for char in address:
+        if char not in BASE58:
+            return False
+        number = number * 58 + BASE58.index(char)
+    data = b"\0" * (len(address) - len(address.lstrip("1"))) + number.to_bytes((number.bit_length() + 7) // 8, "big")
+    return (len(data) == 25 and data[0] in versions
+            and hashlib.sha256(hashlib.sha256(data[:-4]).digest()).digest()[:4] == data[-4:])
+
+
+def bech32_address(address: str) -> bool:
+    """A Bitcoin bc1... address with a valid Bech32 or Bech32m checksum (BIP 173 and 350)."""
+    if address not in {address.lower(), address.upper()}:
+        return False
+    hrp, _, data = address.lower().rpartition("1")
+    if hrp != "bc" or len(data) < 7 or any(c not in BECH32 for c in data):
+        return False
+    values = [ord(c) >> 5 for c in hrp] + [0] + [ord(c) & 31 for c in hrp] + [BECH32.index(c) for c in data]
+    check = 1
+    for value in values:
+        top = check >> 25
+        check = (check & 0x1FFFFFF) << 5 ^ value
+        for i, gen in enumerate((0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3)):
+            check ^= gen if (top >> i) & 1 else 0
+    return check in {1, 0x2BC830A3}
+
+
+def wallet(kind: str, raw: str) -> str | None:
+    """The address as listed, or None when its checksum or shape says it isn't one."""
+    if kind == "eth":
+        value = raw.lower()
+        return value if len(set(value[2:])) >= 6 else None  # 0x000...0 and similar are burn or placeholder values
+    if kind == "btc":
+        if raw.lower().startswith("bc1"):
+            return raw.lower() if bech32_address(raw) else None
+        return raw if base58check(raw, {0x00, 0x05}) else None
+    return raw if base58check(raw, {0x41}) else None
 
 
 @dataclass(frozen=True)
@@ -73,12 +124,39 @@ REFERENCE_HOSTS = {
 }
 
 
+# Sites news articles name as sources, data or venues, never as attacker infrastructure: crypto and
+# general news, block explorers and chain analytics, exchanges, and CDNs or page plumbing. Draft
+# 2026-12-08 listed en.coinotag.com (a crypto news site) and mempool.space (a block explorer) as IOCs.
+BENIGN_HOSTS = {
+    "coinotag.com", "coindesk.com", "cointelegraph.com", "theblock.co", "decrypt.co", "cryptonews.net",
+    "cryptonews.com", "crypto.news", "cryptopotato.com", "coin-turk.com", "bitcoinist.com", "newsbtc.com",
+    "u.today", "beincrypto.com", "dlnews.com", "protos.com", "cryptoslate.com", "coingape.com",
+    "thecurrencyanalytics.com", "cryptotimes.io", "biggo.com", "mallory.ai", "coinmarketcap.com", "coingecko.com",
+    "mempool.space", "blockstream.info", "blockchair.com", "blockcypher.com", "btcscan.org", "bscscan.com",
+    "polygonscan.com", "arbiscan.io", "basescan.org", "snowtrace.io", "solscan.io", "oklink.com", "tronscan.io",
+    "arkhamintelligence.com", "arkm.com", "debank.com", "dune.com", "chainalysis.com", "elliptic.co",
+    "trmlabs.com", "bitok.org", "binance.com", "bybit.com", "coinbase.com", "kraken.com", "okx.com",
+    "apnews.com", "cnn.com", "cnbc.com", "theguardian.com", "ft.com", "forbes.com", "yahoo.com", "msn.com",
+    "latimes.com", "koreatimes.co.kr", "koreaherald.com", "yna.co.kr", "nknews.org", "infosecurity-magazine.com",
+    "techtimes.com", "bankinfosecurity.com", "cybersecuritynews.com", "hackread.com", "gbhackers.com",
+    "medium.com", "substack.com", "akamaized.net", "fastly.net", "jsdelivr.net", "unpkg.com", "gstatic.com",
+    "googletagmanager.com", "google-analytics.com", "doubleclick.net", "w3.org", "schema.org",
+}
+
+# A plain (not defanged) domain or URL in an article is a citation or a venue unless the article
+# presents it as infrastructure: under an indicator heading, or next to wording like "C2" or "phishing".
+IOC_HEADING = re.compile(r"(?im)^[#\s]*(?:indicators?\s+of\s+compromise|iocs?|network\s+indicators)\b")
+IOC_CONTEXT = re.compile(r"\bC2\b|command[- ]and[- ]control|malicious|phishing|attacker[- ](?:controlled|owned)"
+                         r"|\blure\b|payload|exfiltrat|beacon|callback|spoof|typosquat|look-?alike|fake\s+(?:site|domain|website)"
+                         r"|impersonat|staging|dropper|loader|backdoor|domains?\s*:|urls?\s*:", re.I)
+
+
 def reference_host(value: str, extra: set[str] = frozenset()) -> bool:
     """True for a link to a government site or a research/news publisher (a citation, not an indicator)."""
     host = host_of(value)
     if re.search(r"\.(?:gov|mil)(?:\.[a-z]{2})?$|\.go\.kr$|\.go\.jp$|\.gc\.ca$", host):
         return True
-    return any(host == s or host.endswith("." + s) for s in REFERENCE_HOSTS | set(extra))
+    return any(host == s or host.endswith("." + s) for s in REFERENCE_HOSTS | BENIGN_HOSTS | set(extra))
 
 
 def host_of(value: str) -> str:
@@ -124,13 +202,25 @@ def noise(kind: str, raw: str, after: str, before: str = "") -> bool:
     return False
 
 
-def extract(body: str, article_url: str, references: set[str] = frozenset()) -> list[Indicator]:
+def extract(body: str, article_url: str, references: set[str] = frozenset(), context: bool = True) -> list[Indicator]:
+    """Indicators in the text. With context=False (making a quoted sentence inert for display),
+    plain domains and URLs are kept without asking whether the article presents them as infrastructure."""
     found: dict[tuple[str, str], Indicator] = {}
     fingerprints: set[str] = set()
     publisher = urlsplit(article_url).hostname or ""
+    heading = IOC_HEADING.search(body)
     for match in PATTERN.finditer(body):
         raw = match[0]
         kind = match.lastgroup or ""
+        if kind in WALLETS:
+            value = wallet(kind, raw)
+            if value:
+                found.setdefault((kind, value), Indicator(kind, value, raw, match.start()))
+            continue
+        if (context and kind in {"url", "domain"} and not defanged(raw)
+                and not (heading and heading.start() < match.start())
+                and not IOC_CONTEXT.search(body[max(0, match.start() - 80):match.start()])):
+            continue
         if noise(kind, raw, body[match.end():match.end() + 4], body[max(0, match.start() - 12):match.start()]):
             continue
         if kind == "digest" and FINGERPRINT.search(body[max(0, match.start() - 200):match.start()]):
