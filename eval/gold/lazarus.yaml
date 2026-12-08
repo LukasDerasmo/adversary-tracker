@@ -151,6 +151,9 @@ labels:
   - {url: "https://cartademexico.com/nota/lazarus-y-la-doctrina-norcoreana-de-disuasion-1", relevant: true, note: "commentary centered on Lazarus (El Universal syndication); FaceStealer appears only as an illustration"}
   - {url: "https://cybersecuritynews.com/fbi-warns-artex-automated-cyberattacks/", relevant: false, note: "FBI ARTEX alert; Onyx Sleet only in one recap line of Microsoft's list"}
   - {url: "https://intel.threadlinqs.com/threat/TL-2026-7329", relevant: false, note: "AI-written restatement of the Unit 42 report (aggregator)"}
+  # Run 47948563219: new research the gold list lacked (found by the tool; its keyword match to the
+  # Arctic Wolf story is incidental, and the Arctic Wolf post itself was kept in the same run).
+  - {url: "https://michalkoczwara.substack.com/p/tracking-lazarus-group-cryptocore", relevant: true, note: "2026-12-06 infrastructure pivot from Microsoft/Arctic Wolf CryptoCore indicators (certificates, DNS history)"}
   # Business fallout; the group is background:
   - {url: "https://cryptonews.net/news/security/33862807/", relevant: false, note: "Abu Dhabi FSRA reviews Binance governance"}
   - {url: "https://tyriantrade.com/social/home/post/eacea1c3-e49c-4873-a38c-372cd666e04c", relevant: false, note: "repost of the FSRA review story"}
