@@ -10,3 +10,4 @@ __pycache__/
 *.key
 data/*.db-*
 .DS_Store
+data/funnel-*.jsonl

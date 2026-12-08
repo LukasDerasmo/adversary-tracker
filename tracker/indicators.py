@@ -39,6 +39,31 @@ def public_host(host: str, publisher: str) -> bool:
                 and re.fullmatch(rf"(?:{LABEL}\.)+[a-z]{{2,63}}", host, re.I) is not None)
 
 
+# Legitimate platforms attackers abuse (code hosting, file sharing, webhooks, cloud storage).
+# A report naming them is describing tradecraft, not giving a blockable indicator, so they are
+# listed separately as abused services instead of in the IOC table.
+ABUSED_SERVICES = {
+    "github.com", "githubusercontent.com", "github.io", "gitlab.com", "bitbucket.org", "google.com",
+    "googleapis.com", "googleusercontent.com", "drive.google.com", "docs.google.com", "microsoft.com",
+    "live.com", "office.com", "sharepoint.com", "onedrive.com", "azurewebsites.net", "windows.net",
+    "amazonaws.com", "cloudfront.net", "dropbox.com", "dropboxusercontent.com", "box.com", "mega.nz",
+    "gofile.io", "pastebin.com", "telegram.org", "t.me", "discord.com", "discordapp.com", "slack.com",
+    "notion.so", "webhook.site", "ngrok.io", "ngrok-free.app", "trycloudflare.com", "workers.dev",
+    "pages.dev", "vercel.app", "netlify.app", "herokuapp.com", "npmjs.com", "pypi.org", "docker.com",
+    "apple.com", "icloud.com", "zoom.us", "linkedin.com", "facebook.com", "twitter.com", "x.com",
+    "youtube.com", "wikipedia.org", "cloudflare.com", "ipinfo.io", "ipwhois.app", "ip-api.com",
+    "api.ipify.org", "ipify.org", "solana.com", "etherscan.io", "tronscan.org", "blockchain.info",
+}
+
+
+def abused_service(value: str) -> bool:
+    """True for a domain or URL on a well-known legitimate platform (or its subdomains)."""
+    text = value.replace("[.]", ".").replace("hxxp", "http").replace("[:]", ":")
+    host = (urlsplit(text).hostname if "://" in text else text.split("/")[0]) or ""
+    host = host.lower().rstrip(".")
+    return any(host == s or host.endswith("." + s) for s in ABUSED_SERVICES)
+
+
 PLACEHOLDER = re.compile(r"(?:^|\.)your[-_]|(?:^|[.-])(?:example|placeholder)(?:[.-]|$)", re.I)
 
 

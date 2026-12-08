@@ -27,6 +27,8 @@ CREATE TABLE model_errors (id INTEGER PRIMARY KEY, run INTEGER REFERENCES runs, 
     url TEXT NOT NULL, detail TEXT NOT NULL);
 """, """
 ALTER TABLE runs ADD COLUMN lookback_days INTEGER;
+""", """
+ALTER TABLE articles ADD COLUMN body TEXT;
 """]
 
 
@@ -59,9 +61,10 @@ def seen_articles(db: sqlite3.Connection, group: str) -> Seen:
 
 def save_article(db: sqlite3.Connection, run: int, group: str, article: Article, source_id: int,
                  result: Analysis, indicators: list[Indicator], catalog: dict[str, str]) -> None:
-    cursor = db.execute("""INSERT INTO articles(grp,run,source,url,entry_url,title,title_key,content_hash,published,text_origin)
-        VALUES (?,?,?,?,?,?,?,?,?,?)""", (group, run, source_id, article.url, article.entry_url, article.title,
-                                         title_key(article.title), article.digest, article.published, article.text_origin))
+    # The source text is stored so every quote and indicator can be re-verified later.
+    cursor = db.execute("""INSERT INTO articles(grp,run,source,url,entry_url,title,title_key,content_hash,published,
+        text_origin,body) VALUES (?,?,?,?,?,?,?,?,?,?,?)""", (group, run, source_id, article.url, article.entry_url,
+        article.title, title_key(article.title), article.digest, article.published, article.text_origin, article.body))
     key = cursor.lastrowid
     db.executemany("INSERT INTO matches VALUES (?,?)", [(key, name) for name in article.aliases])
     db.executemany("INSERT INTO iocs VALUES (?,?,?,?,?)",

@@ -1,0 +1,19 @@
+# Pages the tool must never keep, for any group. Each pattern is a case-insensitive regex on the URL.
+# Sources: PR 18 (Lazarus run 25) kept every one of the first block.
+negatives:
+  # Encyclopedias and wikis (reference pages, not reporting)
+  - {pattern: "wikipedia\\.org/", note: "Wikipedia (Lazarus Group, Lazarus taxon, Lazarus of Bethany, Ed Craven, 2014 Sony hack, Jedi, TV series)"}
+  - {pattern: "grokipedia\\.com/", note: "AI encyclopedia"}
+  - {pattern: "\\.wiki/|wiki\\.", note: "wiki sites (cronoslazaruswiki.wiki)"}
+  # Games and TV that share a group's name
+  - {pattern: "cronos-lazarus|in-cronos-lazarus|thexboxhub\\.com", note: "Cronos: The New Dawn / Lazarus DLC coverage"}
+  - {pattern: "lazarus.*(tv-series|project)|lazarus_\\(", note: "Lazarus TV series"}
+  - {pattern: "jedi|star-wars|starwars", note: "Star Wars (Guardians of Peace)"}
+  # Actor profiles, APT lists and explainers (not new reporting)
+  - {pattern: "mallory\\.ai/actors/", note: "actor profile aggregator"}
+  - {pattern: "crowdstrike\\.com/[^ ]*/adversaries/", note: "vendor adversary profile page"}
+  - {pattern: "brandefense\\.io/knowledge-hub/", note: "APT groups knowledge hub"}
+  - {pattern: "imperum\\.io/blog/threat-actors-types", note: "APT explainer"}
+  - {pattern: "/what-is-(an-)?apt|/what-are-apt|apt-groups-list|/threat-actor-profile|/actor-profile|threadlinqs\\.com/actor/", note: "what-is-an-APT explainers and profiles"}
+  - {pattern: "playciso\\.com/blog/lazarus-group-north-korea-threat-actor-profile|deepstrike\\.io/blog/lazarus-group|cyber-defence\\.io/insights/lazarus-group|guardian\\.security/blog/lazarus-group", note: "Lazarus explainers"}
+  - {pattern: "zerohour\\.day/item/", note: "headline aggregator item without original reporting"}
