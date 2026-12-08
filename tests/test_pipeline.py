@@ -30,6 +30,7 @@ def test_full_draft_and_persistent_dedupe(cfg, reader):
     assert f"Covers articles published in the {cfg.lookback_days} days before {DATE.date()}." in text
     claim = next(line for line in text.splitlines() if line.startswith("- “"))
     assert SENTENCES[0] in claim and URL in claim
+    assert "### Volt Typhoon" in text and "ATT&CK: T1082 · IOCs: 2" in text
     assert "T1082" in text and "T9999" not in text
     assert "Model errors: 1" in text and "Technique IDs dropped: 1" in text
     with closing(connect(cfg.database, True)) as db:
@@ -68,7 +69,7 @@ def test_config_only_group_change(cfg, reader):
 def test_no_matches_needs_no_key_and_writes_draft(cfg, reader):
     cfg.group_name, cfg.aliases = "Absent", []
     path = run(cfg, reader=reader, now=DATE)
-    assert "No new matching reporting" in path.read_text(encoding="utf-8")
+    assert "Quiet this week: no new reporting on Absent was found in the 1 sources" in path.read_text(encoding="utf-8")
     assert "Incomplete source coverage" in path.read_text(encoding="utf-8")
 
 
@@ -116,9 +117,11 @@ def test_gemini_sdk_uses_env_and_hides_error_details(cfg, monkeypatch, caplog):
     request = client.__enter__.return_value.models.generate_content
     request.return_value = SimpleNamespace(text="{}")
     ask = analysis.gemini(cfg)
-    assert ask("system", "body") == "{}"
+    assert ask("system", "body", analysis.Selection) == "{}"
     assert sdk.call_args.kwargs["api_key"] == marker
     assert request.call_args.kwargs["model"] == cfg.model
+    schema = request.call_args.kwargs["config"].response_json_schema
+    assert "summary" in schema["properties"] and request.call_args.kwargs["config"].response_mime_type == "application/json"
     request.side_effect = OSError(marker)
     with pytest.raises(RuntimeError) as exc:
         ask("system", "body")
@@ -134,3 +137,15 @@ def test_workflow_triggers():
     assert rerun["type"] == "boolean"
     assert rerun["default"] == "false"
     assert workflow["concurrency"] == {"group": "tracker-weekly", "cancel-in-progress": "false"}
+
+
+def test_relevance_gate_drops_articles_not_about_the_group(cfg, reader):
+    from conftest import article_json
+    from tracker.collect import funnel_events
+    def ask(system, payload, schema=None):
+        return json.dumps(dict(article_json(), about_group=False, reason=2))
+    path = run(cfg, reader=reader, ask=ask, now=DATE)
+    assert any(e["stage"] == "relevance-gate" and e["reason"] == SENTENCES[1] for e in funnel_events)
+    with closing(connect(cfg.database, True)) as db:
+        assert db.execute("SELECT COUNT(*) FROM articles").fetchone()[0] == 0
+    assert "Quiet this week" in path.read_text(encoding="utf-8")

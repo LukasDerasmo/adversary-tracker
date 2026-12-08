@@ -158,7 +158,9 @@ def evaluate(gold: Gold, db_path: Path, negatives: list[re.Pattern], draft: Path
 
     # What's New coverage: each kept gold story has a verified sentence from one of its articles.
     url_story = {a["url"]: story_of[a["id"]] for a in articles}
-    covered = {sid for c in claims for sid in url_story.get(c.get("url"), [])}
+    # Stories store their cited sentences; older runs stored a flat list of {url, sentence}.
+    cited = [x for c in claims for x in c.get("sentences", [c])]
+    covered = {sid for c in cited for sid in url_story.get(c.get("url"), [])}
     draft_text = draft.read_text(encoding="utf-8") if draft and draft.is_file() else ""
     whats_new = draft_text.split("## What's New", 1)[1].split("\n## ", 1)[0] if "## What's New" in draft_text else ""
     grouped = bool(re.search(r"^### ", whats_new, re.M))

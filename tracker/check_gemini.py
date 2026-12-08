@@ -17,11 +17,12 @@ def main() -> None:
         logging.warning("Connection check rejected output: %s", kind)
     try:
         result = analyze(article, cfg, ask, load_catalog(cfg), issue)
-        if not result or not rollup(ask, {url: result.summary}, issue):
+        if not result or not rollup(ask, [{"url": url, "title": article.title, "cluster": result.cluster,
+                                            "summary": result.summary}], issue)[1]:
             raise RuntimeError("The model response did not pass the evidence checks.")
     except RuntimeError as exc:
         raise SystemExit(str(exc)) from None
-    print(f"Gemini connection verified: {cfg.model}; article JSON and cited roll-up passed. Synthetic input only.")
+    print(f"Gemini connection verified: {cfg.model}; numbered-sentence analysis and story grouping passed. Synthetic input only.")
 
 
 if __name__ == "__main__":

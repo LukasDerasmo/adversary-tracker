@@ -39,16 +39,20 @@ class FakeReader:
 
 
 def article_json():
-    return {"summary": list(SENTENCES), "sectors": [], "countries": [],
-            "activity": [{"value": "reviewed a system inventory", "quote": SENTENCES[1]}],
-            "techniques": [{"id": "T1082", "quote": SENTENCES[1]},
-                           {"id": "T9999", "quote": SENTENCES[1]}]}
+    # The model cites numbered sentences: 1-3 are SENTENCES, 4 is the "Training strings" sentence.
+    return {"about_group": True, "reason": 1, "cluster": "", "summary": [1, 2, 3],
+            "sectors": [], "countries": [], "activity": [{"value": "reviewed a system inventory", "sentence": 2}],
+            "techniques": [{"id": "T1082", "sentence": 2}, {"id": "T9999", "sentence": 2}]}
 
 
-def fake_ask(system, payload):
-    if "source_text" in json.loads(payload):
+def stories_json():
+    return {"stories": [{"label": "Volt Typhoon", "articles": [1], "highlights": [{"article": 1, "sentence": 1}]}]}
+
+
+def fake_ask(system, payload, schema=None):
+    if "sentences" in json.loads(payload):
         return json.dumps(article_json())
-    return json.dumps({"claims": [{"url": URL, "sentence": SENTENCES[0]}]})
+    return json.dumps(stories_json())
 
 
 @pytest.fixture(autouse=True)

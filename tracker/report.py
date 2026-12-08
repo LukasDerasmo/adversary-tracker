@@ -5,7 +5,7 @@ import sqlite3
 import tempfile
 import unicodedata
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import yaml
 
@@ -37,6 +37,50 @@ def display_sentence(sentence: str, url: str) -> str:
     return plain(sentence)
 
 
+# Original research and government notices, listed before news coverage of them. Not group-specific.
+PRIMARY_HOSTS = ("unit42.paloaltonetworks.com", "microsoft.com", "talosintelligence.com", "ahnlab.com",
+                 "securelist.com", "kaspersky.com", "cloud.google.com", "mandiant.com", "justice.gov", "fbi.gov",
+                 "ic3.gov", "cisa.gov", "treasury.gov", "state.gov", "ncsc.gov.uk", "proofpoint.com", "security.com",
+                 "broadcom.com", "recordedfuture.com", "welivesecurity.com", "eset.com", "sentinelone.com",
+                 "crowdstrike.com", "jamf.com", "checkpoint.com", "trendmicro.com", "fortinet.com", "volexity.com",
+                 "huntress.com", "zscaler.com", "elastic.co", "lumen.com", "nis.go.kr", "jpcert.or.jp")
+
+
+def primary(url: str) -> bool:
+    host = urlsplit(url).hostname or ""
+    return any(host == h or host.endswith("." + h) for h in PRIMARY_HOSTS)
+
+
+def story_lines(db: sqlite3.Connection, stories: list[dict], articles: list, urls: dict[str, str]) -> list[str]:
+    by_url = {a["url"]: a for a in articles}
+    lines = []
+    for story in stories:
+        members = sorted((u for u in story["urls"] if u in by_url),
+                         key=lambda u: (not primary(u), by_url[u]["published"] or "9999"))
+        if not members:
+            continue
+        ids = [by_url[u]["id"] for u in members]
+        marks = ",".join("?" * len(ids))
+        clusters = []
+        for row in db.execute(f"SELECT analysis FROM summaries WHERE article IN ({marks})", ids):
+            name = json.loads(row["analysis"]).get("cluster", "")
+            if name and name.casefold() not in {c.casefold() for c in clusters}:
+                clusters.append(name)
+        techniques = [r["id"] for r in db.execute(
+            f"SELECT DISTINCT id FROM techniques WHERE article IN ({marks}) ORDER BY id", ids)]
+        iocs = db.execute(f"SELECT COUNT(DISTINCT type || value) FROM iocs WHERE article IN ({marks})", ids).fetchone()[0]
+        lines += [f"### {plain(story['label'])}", ""]
+        lines += [f'- “{display_sentence(c["sentence"], c["url"])}” {urls[c["url"]]}'
+                  for c in story["sentences"] if c["url"] in urls]
+        lines.append("")
+        if clusters:
+            lines.append("Named in reporting: " + "; ".join(plain(c) for c in clusters) + "  ")
+        lines.append("Sources (primary first): " + ", ".join(urls[u] for u in members) + "  ")
+        lines.append(f"ATT&CK: {', '.join(techniques) if techniques else 'none validated'} · IOCs: {iocs}")
+        lines.append("")
+    return lines
+
+
 def render(db: sqlite3.Connection, group: str, day: str) -> str:
     runs = db.execute("SELECT * FROM runs WHERE grp=? AND day=? ORDER BY id", (group, day)).fetchall()
     if not runs:
@@ -61,16 +105,20 @@ def render(db: sqlite3.Connection, group: str, day: str) -> str:
              "## Bottom Line Up Front", "", "[ANALYST WRITES]", "", "## Key Judgments", "",
              "[ANALYST WRITES]", "", "Confidence scale — low / moderate / high.", "",
              "## What's New This Week", "", f"Covers articles published in {period}.", ""]
-    if claims:
+    stories = [c for c in claims if "urls" in c]
+    if stories:
+        lines.extend(story_lines(db, stories, articles, urls))
+    if claims and not stories:
+        # Runs stored before story grouping hold a flat list of cited sentences.
         lines.extend(f'- “{display_sentence(c["sentence"], c["url"])}” {urls[c["url"]]}' for c in claims)
-    elif articles:
+    elif articles and not stories:
         lines.append("New sources were retained. The weekly synthesis needs analyst review.")
-    elif problems or counts or any(r["status"] == "failed" for r in runs):
+    elif not articles and (problems or any(r["status"] == "failed" for r in runs)):
         lines.append("Analysis was incomplete. See the AI Note for coverage.")
-    elif gaps:
-        lines.append("No new matching reporting was found in the articles successfully checked.")
-    else:
-        lines.append("No new matching reporting was found in the configured sources.")
+    elif not articles:
+        checked = len({row["source"] for row in coverage if not row["errors"] and (row.get("listed") or row.get("collected"))})
+        lines.append(f"Quiet this week: no new reporting on {plain(group)} was found in the {checked} sources "
+                     "checked successfully." + (" Some sources could not be read; see the AI Note." if gaps else ""))
     lines += ["", "| ID | Name | Source |", "| --- | --- | --- |"]
     techniques = db.execute("""SELECT t.id,t.name,a.url FROM techniques t JOIN articles a ON a.id=t.article
         JOIN runs r ON r.id=a.run WHERE r.grp=? AND r.day=? ORDER BY t.id,a.id""", (group, day)).fetchall()
