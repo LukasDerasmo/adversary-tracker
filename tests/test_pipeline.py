@@ -246,3 +246,26 @@ def test_a_story_leads_with_a_sentence_naming_the_group(cfg, reader):
     story = text.split("### Volt Typhoon", 1)[1]
     assert SENTENCES[0] in bluf and SENTENCES[1] not in bluf
     assert story.index(SENTENCES[0]) < story.index(SENTENCES[1])
+
+
+@pytest.mark.parametrize("technique_sentence,listed", [(2, False), (1, True)])
+def test_techniques_need_the_group_as_actor(cfg, reader, technique_sentence, listed):
+    # Sentence 1 names Volt Typhoon; sentence 2 doesn't. The group is one of several actors, so only a
+    # technique quoted from a sentence naming it is the group's own.
+    def ask(system, payload, schema=None):
+        if "sentences" in json.loads(payload):
+            return json.dumps(dict(article_json(), role="one of several actors in the reported event",
+                                   techniques=[{"id": "T1082", "sentence": technique_sentence}]))
+        return fake_ask(system, payload, schema)
+    text = run(cfg, ask=ask, reader=reader, now=DATE).read_text(encoding="utf-8")
+    table = text.split("| ID | Name | Sources |", 1)[1].split("## Outlook", 1)[0]
+    assert ("| T1082 | System Information Discovery |" in table) is listed
+
+
+@pytest.mark.parametrize("title,clean", [
+    ("Binance heist: Inside an OpenCTI investigation graph | Filigran", "Binance heist: Inside an OpenCTI investigation graph"),
+    ("US seizes North Korean infrastructure - The Record", "US seizes North Korean infrastructure"),
+    ("Kim Jong-un is counting on us not to flinch", "Kim Jong-un is counting on us not to flinch")])
+def test_site_names_are_stripped_from_titles(title, clean):
+    from tracker.report import clean_title
+    assert clean_title(title) == clean

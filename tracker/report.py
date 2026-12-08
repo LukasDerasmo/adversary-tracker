@@ -11,6 +11,7 @@ import yaml
 
 from .collect import match_aliases
 from .config import Config
+from .discovery import OTHER, opinion, source_tier
 from .indicators import WALLETS, abused_service, extract
 
 
@@ -40,18 +41,38 @@ def display_sentence(sentence: str, url: str) -> str:
     return plain(sentence)
 
 
-# Original research and government notices, listed before news coverage of them. Not group-specific.
-PRIMARY_HOSTS = ("unit42.paloaltonetworks.com", "microsoft.com", "talosintelligence.com", "ahnlab.com",
-                 "securelist.com", "kaspersky.com", "cloud.google.com", "mandiant.com", "justice.gov", "fbi.gov",
-                 "ic3.gov", "cisa.gov", "treasury.gov", "state.gov", "ncsc.gov.uk", "proofpoint.com", "security.com",
-                 "broadcom.com", "recordedfuture.com", "welivesecurity.com", "eset.com", "sentinelone.com",
-                 "crowdstrike.com", "jamf.com", "checkpoint.com", "trendmicro.com", "fortinet.com", "volexity.com",
-                 "huntress.com", "zscaler.com", "elastic.co", "lumen.com", "nis.go.kr", "jpcert.or.jp")
+def clean_title(title: str) -> str:
+    """A headline without the site name publishers append ("... | Filigran", "... - The Record")."""
+    return re.sub(r"\s+[|–—-]\s+[^|–—]{2,40}$", "", title.strip()) or title.strip()
 
 
-def primary(url: str) -> bool:
-    host = urlsplit(url).hostname or ""
-    return any(host == h or host.endswith("." + h) for h in PRIMARY_HOSTS)
+def rank(url: str) -> int:
+    """Source tier for ordering; an opinion column ranks with unknown sites, below straight reporting."""
+    tier = source_tier(url)
+    return max(tier, OTHER) if opinion(url) else tier
+
+
+def source_link(url: str, label: str) -> str:
+    return label + (" (opinion)" if opinion(url) else "")
+
+
+def acting_techniques(db: sqlite3.Connection, group: str, article_ids: list[int]) -> list[sqlite3.Row]:
+    """Techniques the group itself carried out: from an article where it is the main actor, or quoted
+    from a sentence that names it. Draft 2026-12-08 tagged Phishing, User Execution and Valid Accounts
+    from a CSA study's generic discussion of AI agents."""
+    if not article_ids:
+        return []
+    marks = ",".join("?" * len(article_ids))
+    rows = db.execute(f"SELECT t.id, t.name, t.quote, a.url, a.id AS aid FROM techniques t JOIN articles a "
+                      f"ON a.id=t.article WHERE a.id IN ({marks}) ORDER BY t.id, a.id", article_ids).fetchall()
+    kept = []
+    for r in rows:
+        summary = db.execute("SELECT analysis FROM summaries WHERE article=?", (r["aid"],)).fetchone()
+        main = bool(summary and json.loads(summary[0]).get("main"))
+        names = [group, *(m[0] for m in db.execute("SELECT alias FROM matches WHERE article=?", (r["aid"],)))]
+        if main or match_aliases(r["quote"] or "", names):
+            kept.append(r)
+    return kept
 
 
 def arrange(db: sqlite3.Connection, group: str, stories: list[dict], articles: list) -> tuple[list[dict], list[dict]]:
@@ -77,21 +98,25 @@ def arrange(db: sqlite3.Connection, group: str, stories: list[dict], articles: l
         if not naming:
             passing.append(story)
             continue
+        # The lead sentence comes from the best-ranked source that names the group.
+        naming.sort(key=lambda c: rank(c["url"]))
         highlights = list(story["sentences"])
-        names_it = [c for c in highlights if match_aliases(c["sentence"], names.get(c["url"], [group]))]
-        if not names_it:
-            names_it, highlights = [naming[0]], highlights[:3]
+        names_it = sorted((c for c in highlights if match_aliases(c["sentence"], names.get(c["url"], [group]))),
+                          key=lambda c: rank(c["url"]))
+        if not names_it or rank(naming[0]["url"]) < rank(names_it[0]["url"]):
+            names_it, highlights = [naming[0], *(c for c in names_it if c != naming[0])], highlights[:3]
         rest = [c for c in highlights if c not in names_it]
         kept.append({**story, "sentences": names_it + rest})
     return kept, passing
 
 
-def story_lines(db: sqlite3.Connection, stories: list[dict], articles: list, urls: dict[str, str]) -> list[str]:
+def story_lines(db: sqlite3.Connection, group: str, stories: list[dict], articles: list,
+                urls: dict[str, str]) -> list[str]:
     by_url = {a["url"]: a for a in articles}
     lines = []
     for story in stories:
         members = sorted((u for u in story["urls"] if u in by_url),
-                         key=lambda u: (not primary(u), by_url[u]["published"] or "9999"))
+                         key=lambda u: (rank(u), by_url[u]["published"] or "9999"))
         if not members:
             continue
         ids = [by_url[u]["id"] for u in members]
@@ -101,18 +126,21 @@ def story_lines(db: sqlite3.Connection, stories: list[dict], articles: list, url
             name = json.loads(row["analysis"]).get("cluster", "")
             if name and name.casefold() not in {c.casefold() for c in clusters}:
                 clusters.append(name)
-        techniques = [r["id"] for r in db.execute(
-            f"SELECT DISTINCT id FROM techniques WHERE article IN ({marks}) ORDER BY id", ids)]
+        techniques = sorted({r["id"] for r in acting_techniques(db, group, ids)})
         iocs = len({(r["type"], r["value"]) for r in db.execute(
             f"SELECT type, value FROM iocs WHERE article IN ({marks})", ids)
             if not (r["type"] in {"domain", "url"} and abused_service(r["value"]))})
-        lines += [f"### {plain(story['label'])}", ""]
-        lines += [f'- “{display_sentence(c["sentence"], c["url"])}” {urls[c["url"]]}'
+        lines += [f"### {plain(clean_title(story['label']))}", ""]
+        lines += [f'- “{display_sentence(c["sentence"], c["url"])}” {source_link(c["url"], urls[c["url"]])}'
                   for c in story["sentences"] if c["url"] in urls]
         lines.append("")
         if clusters:
             lines.append("Named in reporting: " + "; ".join(plain(c) for c in clusters) + "  ")
-        lines.append("Sources (primary first): " + ", ".join(urls[u] for u in members) + "  ")
+        best, rest = members[:3], members[3:]
+        lines.append("Sources (official, then research, then press): "
+                     + ", ".join(source_link(u, urls[u]) for u in best) + "  ")
+        if rest:
+            lines.append("Also reported by: " + ", ".join(source_link(u, urls[u]) for u in rest) + "  ")
         lines.append(f"ATT&CK: {', '.join(techniques) if techniques else 'none validated'} · IOCs: {iocs}")
         lines.append("")
     return lines
@@ -122,11 +150,12 @@ def bluf_lines(stories: list[dict], urls: dict[str, str]) -> list[str]:
     """One verified sentence per story, most-reported first. Nothing here is written by the model:
     each line is a story label and a sentence copied from that story's source."""
     lines = []
-    ranked = sorted(stories, key=lambda s: -len(s["urls"]))
+    ranked = sorted(stories, key=lambda s: (-len(s["urls"]), min(map(rank, s["urls"]), default=OTHER)))
     for story in ranked[:5]:
         cited = next((c for c in story["sentences"] if c["url"] in urls), None)
         if cited:
-            lines.append(f'- {plain(story["label"])}: “{display_sentence(cited["sentence"], cited["url"])}” {urls[cited["url"]]}')
+            lines.append(f'- {plain(clean_title(story["label"]))}: “{display_sentence(cited["sentence"], cited["url"])}” '
+                         f'{source_link(cited["url"], urls[cited["url"]])}')
     if not lines:
         return []
     if len(ranked) > 5:
@@ -162,12 +191,13 @@ def render(db: sqlite3.Connection, group: str, day: str) -> str:
              "[ANALYST WRITES]", "", "Confidence scale — low / moderate / high.", "",
              "## What's New This Week", "", f"Covers articles published in {period}.", ""]
     if stories:
-        lines.extend(story_lines(db, stories, articles, urls))
+        lines.extend(story_lines(db, group, stories, articles, urls))
     if passing:
         lines += ["### Mentioned in passing", "",
                   "These name the group, but none of their verified summary sentences does, so they aren't "
                   "counted as reporting on it.", ""]
-        lines.extend(f'- {plain(s["label"])}: ' + ", ".join(urls[u] for u in s["urls"] if u in urls) for s in passing)
+        lines.extend(f'- {plain(clean_title(s["label"]))}: ' + ", ".join(urls[u] for u in s["urls"] if u in urls)
+                     for s in passing)
         lines.append("")
     if claims and not stories and not passing:
         # Runs stored before story grouping hold a flat list of cited sentences.
@@ -180,16 +210,18 @@ def render(db: sqlite3.Connection, group: str, day: str) -> str:
         checked = len({row["source"] for row in coverage if not row["errors"] and (row.get("listed") or row.get("collected"))})
         lines.append(f"Quiet this week: no new reporting on {plain(group)} was found in the {checked} sources "
                      "checked successfully." + (" Some sources could not be read; see the AI Note." if gaps else ""))
-    lines += ["", "| ID | Name | Source |", "| --- | --- | --- |"]
-    techniques = db.execute("""SELECT t.id,t.name,a.url FROM techniques t JOIN articles a ON a.id=t.article
-        JOIN runs r ON r.id=a.run WHERE r.grp=? AND r.day=? ORDER BY t.id,a.id""", (group, day)).fetchall()
-    # A passing mention's techniques describe someone else's activity (draft 2026-12-08: Phishing and
-    # User Execution from a CSA study that named Onyx Sleet once).
+    lines += ["", "| ID | Name | Sources |", "| --- | --- | --- |"]
+    # One row per technique the group carried out; a passing mention's techniques are someone else's.
     aside = {u for s in passing for u in s["urls"]}
-    techniques = [t for t in techniques if t["url"] not in aside]
-    for t in techniques:
-        lines.append(f'| {t["id"]} | {plain(t["name"])} | {urls[t["url"]]} |')
-    if not techniques:
+    acted = acting_techniques(db, group, [a["id"] for a in articles if a["url"] not in aside])
+    by_id: dict[str, tuple[str, list[str]]] = {}
+    for t in acted:
+        name, sources = by_id.setdefault(t["id"], (t["name"], []))
+        if urls[t["url"]] not in sources:
+            sources.append(urls[t["url"]])
+    for tid, (name, sources) in sorted(by_id.items()):
+        lines.append(f"| {tid} | {plain(name)} | {', '.join(sources)} |")
+    if not by_id:
         lines.append("| — | No validated techniques | — |")
     lines += ["", "## Outlook", "", "[ANALYST WRITES]", "", "## IOC Appendix", "",
               "| Type | Value | Source |", "| --- | --- | --- |"]
@@ -209,7 +241,8 @@ def render(db: sqlite3.Connection, group: str, day: str) -> str:
         lines += ["", "### Abused services", ""]
         lines.extend(f'- {code(i["value"])} {urls[i["url"]]}' for i in services)
     lines += ["", "## Sources", ""]
-    lines.extend(f'{n}. {link(a["url"], a["title"])}' for n, a in enumerate(articles, 1))
+    lines.extend(f'{n}. {source_link(a["url"], link(a["url"], clean_title(a["title"])))}'
+                 for n, a in enumerate(articles, 1))
     if not articles:
         lines.append("No articles retained.")
     lines += ["", "## AI Note", "", f'- Articles collected: {sum(r["collected"] for r in runs)}',
