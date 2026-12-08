@@ -117,7 +117,18 @@ stories:
     note: CYFIRMA's own report (late October) is outside the window; Korean coverage on 2026-11-15 is in it.
 
 # Hand labels for kept articles that are not gold stories (filled in after reading each one).
-labels: []
+labels:
+  # Hand-checked kept articles that map to no gold story (checked 2026-12-07 against stored text, baseline run 47927371581).
+  # Follow-on reporting about TraderTraitor's Binance theft (theft itself dated 2026-10-31, before the window):
+  - {url: "https://cryptonews.net/news/security/33862807/", relevant: true, note: "Abu Dhabi FSRA reviews Binance after theft attributed to TraderTraitor"}
+  - {url: "https://tyriantrade.com/social/home/post/eacea1c3-e49c-4873-a38c-372cd666e04c", relevant: true, note: "repost of the FSRA review story; names TraderTraitor"}
+  - {url: "https://finance.biggo.com/news/857d2719-dc33-497c-92d2-990924590225", relevant: true, note: "Binance recovers ~$28M from the North Korean hacker wallet; FBI named TraderTraitor"}
+  - {url: "https://en.coin-turk.com/binance-hack-wallets-move-790-eth-to-5-new-addresses-amid-ongoing-probe/", relevant: true, note: "laundering movement of the TraderTraitor Binance funds"}
+  # Passing mentions only:
+  - {url: "https://dev.to/bhavik168/npm-supply-chain-attacks-2025-2026-the-list-and-what-to-do-3a8k", relevant: false, note: "two-year list of npm incidents; one line on UNC1069"}
+  - {url: "https://buttondown.com/devirt/archive/what-is-themida", relevant: false, note: "packer explainer; lists Operation Dream Job among users"}
+  - {url: "https://thecurrencyanalytics.com/altcoins/ethereum-foundation-bn254-flaw-tornado-cash-withdrawal-312821", relevant: false, note: "Ethereum flaw story; Lazarus named only for old hacks"}
+  - {url: "https://atlabyte.com/en/news/binance-denies-shinyhunters-claim-of-selling-data-of-335-million-users", relevant: false, note: "ShinyHunters claim; TraderTraitor only as background"}
 
 unconfirmed: []
 

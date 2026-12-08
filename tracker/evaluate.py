@@ -78,6 +78,17 @@ def pct(n: int, d: int) -> str:
     return f"{100 * n / d:.0f}%" if d else "n/a"
 
 
+def ioc_table(draft) -> list[str]:
+    """Values in the draft's IOC Appendix table (not its Abused services list)."""
+    if not draft or not Path(draft).is_file():
+        return []
+    text = Path(draft).read_text(encoding="utf-8")
+    if "## IOC Appendix" not in text:
+        return []
+    section = text.split("## IOC Appendix", 1)[1].split("\n## ", 1)[0].split("### ", 1)[0]
+    return [m.replace("%60", chr(96)).replace("%7C", "|") for m in re.findall(r"^\| [A-Z0-9]+ \| `([^`]*)` \|", section, re.M)]
+
+
 def evaluate(gold: Gold, db_path: Path, negatives: list[re.Pattern], draft: Path | None = None,
              cve_cache: Path | None = None, user_agent: str = "TrackerEval/1.0",
              funnel: Path | None = None) -> tuple[str, dict]:
@@ -149,7 +160,9 @@ def evaluate(gold: Gold, db_path: Path, negatives: list[re.Pattern], draft: Path
         if not known[i["value"]]:
             missing_cves.append(i["value"])
     cve_cache.write_text(json.dumps(known, indent=0, sort_keys=True))
-    benign = sorted({i["value"] for i in iocs if i["type"] in {"domain", "url"} and abused_service(i["value"])})
+    # Benign platforms may be stored (the report lists them as abused services) but must not
+    # reach the draft's IOC table.
+    benign = sorted({v for v in ioc_table(draft) if abused_service(v)})
     ioc_ok = (verbatim == len(iocs) and not missing_cves and not unchecked and not benign)
 
     # Model reliability.
