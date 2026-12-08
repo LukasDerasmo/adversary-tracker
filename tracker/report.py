@@ -12,7 +12,7 @@ import yaml
 from .collect import match_aliases
 from .config import Config
 from .discovery import OTHER, opinion, source_tier
-from .indicators import WALLETS, abused_service, extract
+from .indicators import WALLETS, abused_service, extract, reference_host
 
 
 def slug(group: str) -> str:
@@ -225,8 +225,12 @@ def render(db: sqlite3.Connection, group: str, day: str) -> str:
         lines.append("| — | No validated techniques | — |")
     lines += ["", "## Outlook", "", "[ANALYST WRITES]", "", "## IOC Appendix", "",
               "| Type | Value | Source |", "| --- | --- | --- |"]
-    iocs = db.execute("""SELECT i.type,i.value,a.url FROM iocs i JOIN articles a ON a.id=i.article
-        JOIN runs r ON r.id=a.run WHERE r.grp=? AND r.day=? ORDER BY i.type,i.value,a.id""", (group, day)).fetchall()
+    # Stored rows can predate today's filters: a same-day rerun skips the articles an earlier run saved,
+    # and draft 2026-12-08 listed a news site and a block explorer that way. Apply the filters again, and
+    # leave out a passing mention's indicators, which are someone else's like its techniques.
+    iocs = [i for i in db.execute("""SELECT i.type,i.value,a.url FROM iocs i JOIN articles a ON a.id=i.article
+        JOIN runs r ON r.id=a.run WHERE r.grp=? AND r.day=? ORDER BY i.type,i.value,a.id""", (group, day))
+        if i["url"] not in aside and not (i["type"] in {"domain", "url"} and reference_host(i["value"]))]
     services = [i for i in iocs if i["type"] in {"domain", "url"} and abused_service(i["value"])]
     iocs = [i for i in iocs if i not in services]
     def code(value: str) -> str:

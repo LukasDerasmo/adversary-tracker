@@ -234,6 +234,20 @@ def test_a_story_whose_summary_never_names_the_group_is_a_passing_mention(cfg, r
     assert "### Mentioned in passing" in whats_new and "### Volt Typhoon" not in whats_new
     assert "T1082" not in text.split("## Outlook", 1)[0].split("## What's New", 1)[1]  # its techniques stay out too
     assert "Auto-filled" not in text
+    assert "| — | No candidate indicators | — |" in text  # and so do its indicators
+
+
+def test_stored_indicators_are_filtered_again_when_drawn(cfg, reader):
+    # A same-day rerun draws rows an earlier run saved; filters added since must still apply.
+    run(cfg, ask=fake_ask, reader=reader, now=DATE)
+    with closing(connect(cfg.database)) as db, db:
+        article = db.execute("SELECT id FROM articles").fetchone()[0]
+        db.executemany("INSERT INTO iocs VALUES (?,?,?,?,?)", [
+            (article, "domain", "mempool[.]space", "mempool.space", 0),
+            (article, "url", "hxxps://en[.]coinotag[.]com/x", "https://en.coinotag.com/x", 0)])
+        text = render(db, cfg.group_name, DATE.date().isoformat())
+    table = text.split("## IOC Appendix", 1)[1].split("## Sources", 1)[0]
+    assert "mempool" not in table and "coinotag" not in table and len([r for r in table.splitlines() if r.startswith("| ")]) == 4  # header, rule, 2 kept
 
 
 def test_a_story_leads_with_a_sentence_naming_the_group(cfg, reader):
