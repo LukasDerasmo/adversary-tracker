@@ -2,7 +2,7 @@
 title: Lazarus Group weekly assessment — 2026-12-08
 date: '2026-12-08'
 summary: 'Reporting on Lazarus Group published in the 7 days before 2026-12-08. New
-  articles retained: 13.'
+  articles retained: 14.'
 tags:
 - threat-intelligence
 - lazarus-group
@@ -13,11 +13,11 @@ draft: true
 
 Auto-filled: one sentence per story, copied word for word from its cited source. Edit before publishing.
 
-- Binance heist: Inside an OpenCTI investigation graph \| Filigran: “On Oct. 29, 2026, attackers drained about $6.3 billion in crypto assets from the hot wallets of Binance, one of the world's largest crypto exchanges.” [Source 2](https://filigran.io/blog/tracing-the-binance-heist-with-the-opencti-investigation-graph)
-- Perspectives on the Cryptographic Threat Horizon: “By March 2026, Kyber ransomware brought hybrid CRYSTALS-Kyber encryption to Windows extortion, underscoring a clear reality: Threat actors across cybercrime and espionage are already deploying post-quantum tools while defenders debate migration timelines.” [Source 1](https://unit42.paloaltonetworks.com/cryptographic-threat-horizon/)
-- ApeChain Halts After $9.9M Theft as POTS Money and DiversiFi Also Suffer Exploits: “ApeChain halted operations after an attacker inflated an APE balance and bridged tokens to Ethereum, stealing approximately $9.9 million in ApeCoin.” [Source 4](https://mallory.ai/stories/01a23d87-2458-7750-b53d-fa5fea869477)
-- Hacking the Hacker Agent: ARTEX Counter-Exploitation and Deception as Defense: “Between early November and the first days of December 2026, four separate lines of evidence indicated that autonomous offensive agents such as ARTEX are highly exposed to defensive deception.” [Source 6](https://labs.cloudsecurityalliance.org/research/csa-research-note-artex-counter-exploitation-deception-20261/)
+- Binance heist: Inside an OpenCTI investigation graph: “It's the largest crypto theft on record, and the FBI has attributed the Binance heist to TraderTraitor, a North Korean state-sponsored group.” [Source 2](https://filigran.io/blog/tracing-the-binance-heist-with-the-opencti-investigation-graph)
+- Perspectives on the Cryptographic Threat Horizon: “During Operation FlashHole, North Korea's Selective Pisces \(aka Lazarus Group, tracked by Unit 42 for espionage and network disruption\) wrapped its LPEClient malware delivery in ML-KEM-1024 alongside GOST and Threefish encryption to thwart network inspection tools.” [Source 1](https://unit42.paloaltonetworks.com/cryptographic-threat-horizon/)
 - How Six Threat Groups Use the ARTEX AI Framework—and How to Keep Pace: “Six threat groups now use ARTEX: Microsoft Threat Intelligence reported on November 25, 2026, that Storm-0940, Storm-3358, Onyx Sleet, Pearl Sleet, Crystal Typhoon, and Salt Typhoon use ARTEX, an open-source AI penetration testing framework released in July 2026.” [Source 8](https://www.safebreach.com/blog/artex-ai-framework-keeping-pace)
+- ARTEX: Dissecting the AI Pentest Agent Attackers Adopted: “North Korea: Pearl Sleet and Onyx Sleet adopted it too.” [Source 14](https://www.upwind.io/blog/deep-dive/artex-dissecting-the-ai-pentest-agent-attackers-adopted)
+- ApeChain Halts After $9.9M Theft as POTS Money and DiversiFi Also Suffer Exploits: “U.S. investigators attributed that hack to North Korea's Lazarus Group.” [Source 4](https://mallory.ai/stories/01a23d87-2458-7750-b53d-fa5fea869477)
 
 [ANALYST WRITES]
 
@@ -33,41 +33,35 @@ Covers articles published in the 7 days before 2026-12-08.
 
 ### Perspectives on the Cryptographic Threat Horizon
 
+- “During Operation FlashHole, North Korea's Selective Pisces \(aka Lazarus Group, tracked by Unit 42 for espionage and network disruption\) wrapped its LPEClient malware delivery in ML-KEM-1024 alongside GOST and Threefish encryption to thwart network inspection tools.” [Source 1](https://unit42.paloaltonetworks.com/cryptographic-threat-horizon/)
 - “By March 2026, Kyber ransomware brought hybrid CRYSTALS-Kyber encryption to Windows extortion, underscoring a clear reality: Threat actors across cybercrime and espionage are already deploying post-quantum tools while defenders debate migration timelines.” [Source 1](https://unit42.paloaltonetworks.com/cryptographic-threat-horizon/)
 - “As agentic threats, AI-accelerated cryptanalysis and quantum computing converge — with HNDL collection and adversary post-quantum malware already active — static upgrades cannot keep pace with attacker speed.” [Source 1](https://unit42.paloaltonetworks.com/cryptographic-threat-horizon/)
 
 Named in reporting: Selective Pisces  
-Sources (primary first): [Source 1](https://unit42.paloaltonetworks.com/cryptographic-threat-horizon/)  
+Sources (official, then research, then press): [Source 1](https://unit42.paloaltonetworks.com/cryptographic-threat-horizon/)  
 ATT&CK: T1573 · IOCs: 0
 
-### Binance heist: Inside an OpenCTI investigation graph \| Filigran
+### Binance heist: Inside an OpenCTI investigation graph
 
+- “It's the largest crypto theft on record, and the FBI has attributed the Binance heist to TraderTraitor, a North Korean state-sponsored group.” [Source 2](https://filigran.io/blog/tracing-the-binance-heist-with-the-opencti-investigation-graph)
+- “The article says the TraderTraitor operation stole roughly $1.5 billion from Bybit in February 2025 and $6.3 billion from Binance the following October.” [Source 3](https://www.koreatimes.co.kr/opinion/20261207/kim-jong-un-is-counting-on-us-not-to-flinch) (opinion)
 - “On Oct. 29, 2026, attackers drained about $6.3 billion in crypto assets from the hot wallets of Binance, one of the world's largest crypto exchanges.” [Source 2](https://filigran.io/blog/tracing-the-binance-heist-with-the-opencti-investigation-graph)
-- “The article says the TraderTraitor operation stole roughly $1.5 billion from Bybit in February 2025 and $6.3 billion from Binance the following October.” [Source 3](https://www.koreatimes.co.kr/opinion/20261207/kim-jong-un-is-counting-on-us-not-to-flinch)
 - “A wallet linked to the perpetrators of the massive Binance hot wallet hack transferred approximately 790 ETH, valued at around $1.1 million, to five newly created addresses in a brief window just before dawn on December 5.” [Source 5](https://en.coin-turk.com/binance-hack-wallets-move-790-eth-to-5-new-addresses-amid-ongoing-probe/)
-- “Binance has recovered roughly 37 billion won \(approximately $28 million\) in funds stolen by a North Korea-linked group, marking the first recovery since the $6.3 billion hack in October.” [Source 7](https://finance.biggo.com/news/857d2719-dc33-497c-92d2-990924590225)
 
 Named in reporting: TraderTraitor  
-Sources (primary first): [Source 12](https://finance.biggo.com/news/149816a7-f28d-4d19-9841-5b55c20f871e), [Source 10](https://cryptopotato.com/wlfi-returns-27-8m-frozen-usd1-to-binance-from-hacker-wallet/), [Source 9](https://finance.biggo.com/news/b081bcab-7c5b-4438-bd45-823430a844e0), [Source 7](https://finance.biggo.com/news/857d2719-dc33-497c-92d2-990924590225), [Source 13](https://cryptonews.net/news/security/33843010/), [Source 11](https://journalarta.com/en/2026/11/01/fbi-blames-north-korea-binance-hack/), [Source 2](https://filigran.io/blog/tracing-the-binance-heist-with-the-opencti-investigation-graph), [Source 5](https://en.coin-turk.com/binance-hack-wallets-move-790-eth-to-5-new-addresses-amid-ongoing-probe/), [Source 3](https://www.koreatimes.co.kr/opinion/20261207/kim-jong-un-is-counting-on-us-not-to-flinch)  
-ATT&CK: T1005, T1140, T1189 · IOCs: 2
+Sources (official, then research, then press): [Source 2](https://filigran.io/blog/tracing-the-binance-heist-with-the-opencti-investigation-graph), [Source 10](https://cryptopotato.com/wlfi-returns-27-8m-frozen-usd1-to-binance-from-hacker-wallet/), [Source 3](https://www.koreatimes.co.kr/opinion/20261207/kim-jong-un-is-counting-on-us-not-to-flinch) (opinion)  
+Also reported by: [Source 12](https://finance.biggo.com/news/149816a7-f28d-4d19-9841-5b55c20f871e), [Source 9](https://finance.biggo.com/news/b081bcab-7c5b-4438-bd45-823430a844e0), [Source 7](https://finance.biggo.com/news/857d2719-dc33-497c-92d2-990924590225), [Source 13](https://cryptonews.net/news/security/33843010/), [Source 11](https://journalarta.com/en/2026/11/01/fbi-blames-north-korea-binance-hack/), [Source 5](https://en.coin-turk.com/binance-hack-wallets-move-790-eth-to-5-new-addresses-amid-ongoing-probe/)  
+ATT&CK: T1189 · IOCs: 2
 
 ### ApeChain Halts After $9.9M Theft as POTS Money and DiversiFi Also Suffer Exploits
 
+- “U.S. investigators attributed that hack to North Korea's Lazarus Group.” [Source 4](https://mallory.ai/stories/01a23d87-2458-7750-b53d-fa5fea869477)
 - “ApeChain halted operations after an attacker inflated an APE balance and bridged tokens to Ethereum, stealing approximately $9.9 million in ApeCoin.” [Source 4](https://mallory.ai/stories/01a23d87-2458-7750-b53d-fa5fea869477)
 - “In separate incidents, POTS Money lost approximately $5.7 million after a privileged wallet abused minting permissions to create tokens and drain liquidity, while DiversiFi suffered a $353,000 theft and subsequently replenished most affected vaults.” [Source 4](https://mallory.ai/stories/01a23d87-2458-7750-b53d-fa5fea869477)
 
 Named in reporting: APT38  
-Sources (primary first): [Source 4](https://mallory.ai/stories/01a23d87-2458-7750-b53d-fa5fea869477)  
+Sources (official, then research, then press): [Source 4](https://mallory.ai/stories/01a23d87-2458-7750-b53d-fa5fea869477)  
 ATT&CK: none validated · IOCs: 0
-
-### Hacking the Hacker Agent: ARTEX Counter-Exploitation and Deception as Defense
-
-- “Between early November and the first days of December 2026, four separate lines of evidence indicated that autonomous offensive agents such as ARTEX are highly exposed to defensive deception.” [Source 6](https://labs.cloudsecurityalliance.org/research/csa-research-note-artex-counter-exploitation-deception-20261/)
-- “NebuSec's ArtexPot went further, achieving root code execution inside unmodified ARTEX 0.3.15 containers in 33 of 36 controlled runs \[5\]\[6\].” [Source 6](https://labs.cloudsecurityalliance.org/research/csa-research-note-artex-counter-exploitation-deception-20261/)
-
-Named in reporting: Onyx Sleet  
-Sources (primary first): [Source 6](https://labs.cloudsecurityalliance.org/research/csa-research-note-artex-counter-exploitation-deception-20261/)  
-ATT&CK: T1078, T1204, T1566, T1588.002, T1590 · IOCs: 0
 
 ### How Six Threat Groups Use the ARTEX AI Framework—and How to Keep Pace
 
@@ -75,24 +69,31 @@ ATT&CK: T1078, T1204, T1566, T1588.002, T1590 · IOCs: 0
 - “Attacks now move at machine speed: In several Storm-0940 intrusions, ARTEX reached privileged access less than three hours after initial targeting, and in one case an AI agent went from GitHub secrets to Azure Key Vault data in five minutes.” [Source 8](https://www.safebreach.com/blog/artex-ai-framework-keeping-pace)
 
 Named in reporting: Onyx Sleet  
-Sources (primary first): [Source 8](https://www.safebreach.com/blog/artex-ai-framework-keeping-pace)  
-ATT&CK: T1078, T1588.002, T1589.001 · IOCs: 0
+Sources (official, then research, then press): [Source 8](https://www.safebreach.com/blog/artex-ai-framework-keeping-pace)  
+ATT&CK: none validated · IOCs: 0
+
+### ARTEX: Dissecting the AI Pentest Agent Attackers Adopted
+
+- “North Korea: Pearl Sleet and Onyx Sleet adopted it too.” [Source 14](https://www.upwind.io/blog/deep-dive/artex-dissecting-the-ai-pentest-agent-attackers-adopted)
+- “ARTEX, an open-source AI pentesting agent, went from a GitHub release to real intrusions in about a month.” [Source 14](https://www.upwind.io/blog/deep-dive/artex-dissecting-the-ai-pentest-agent-attackers-adopted)
+- “Since late August 2026, security vendors and public agencies such as national CERTs and police have tied ARTEX to about a dozen campaigns.” [Source 14](https://www.upwind.io/blog/deep-dive/artex-dissecting-the-ai-pentest-agent-attackers-adopted)
+- “Criminal campaigns: criminals used it to breach South Korean banks and to steal 8.2 million records from about 90 Korean organizations, and funded their campaigns with stolen AI-service keys.” [Source 14](https://www.upwind.io/blog/deep-dive/artex-dissecting-the-ai-pentest-agent-attackers-adopted)
+
+Named in reporting: Pearl Sleet and Onyx Sleet  
+Sources (official, then research, then press): [Source 14](https://www.upwind.io/blog/deep-dive/artex-dissecting-the-ai-pentest-agent-attackers-adopted)  
+ATT&CK: none validated · IOCs: 0
+
+### Mentioned in passing
+
+These name the group, but none of their verified summary sentences does, so they aren't counted as reporting on it.
+
+- Hacking the Hacker Agent: ARTEX Counter-Exploitation and Deception as Defense: [Source 6](https://labs.cloudsecurityalliance.org/research/csa-research-note-artex-counter-exploitation-deception-20261/)
 
 
-| ID | Name | Source |
+| ID | Name | Sources |
 | --- | --- | --- |
-| T1005 | Data from Local System | [Source 2](https://filigran.io/blog/tracing-the-binance-heist-with-the-opencti-investigation-graph) |
-| T1078 | Valid Accounts | [Source 6](https://labs.cloudsecurityalliance.org/research/csa-research-note-artex-counter-exploitation-deception-20261/) |
-| T1078 | Valid Accounts | [Source 8](https://www.safebreach.com/blog/artex-ai-framework-keeping-pace) |
-| T1140 | Deobfuscate/Decode Files or Information | [Source 2](https://filigran.io/blog/tracing-the-binance-heist-with-the-opencti-investigation-graph) |
 | T1189 | Drive-by Compromise | [Source 7](https://finance.biggo.com/news/857d2719-dc33-497c-92d2-990924590225) |
-| T1204 | User Execution | [Source 6](https://labs.cloudsecurityalliance.org/research/csa-research-note-artex-counter-exploitation-deception-20261/) |
-| T1566 | Phishing | [Source 6](https://labs.cloudsecurityalliance.org/research/csa-research-note-artex-counter-exploitation-deception-20261/) |
 | T1573 | Encrypted Channel | [Source 1](https://unit42.paloaltonetworks.com/cryptographic-threat-horizon/) |
-| T1588.002 | Tool | [Source 6](https://labs.cloudsecurityalliance.org/research/csa-research-note-artex-counter-exploitation-deception-20261/) |
-| T1588.002 | Tool | [Source 8](https://www.safebreach.com/blog/artex-ai-framework-keeping-pace) |
-| T1589.001 | Credentials | [Source 8](https://www.safebreach.com/blog/artex-ai-framework-keeping-pace) |
-| T1590 | Gather Victim Network Information | [Source 6](https://labs.cloudsecurityalliance.org/research/csa-research-note-artex-counter-exploitation-deception-20261/) |
 
 ## Outlook
 
@@ -102,14 +103,13 @@ ATT&CK: T1078, T1588.002, T1589.001 · IOCs: 0
 
 | Type | Value | Source |
 | --- | --- | --- |
-| DOMAIN | `en[.]coinotag[.]com` | [Source 13](https://cryptonews.net/news/security/33843010/) |
-| DOMAIN | `mempool[.]space` | [Source 12](https://finance.biggo.com/news/149816a7-f28d-4d19-9841-5b55c20f871e) |
+| — | No candidate indicators | — |
 
 ## Sources
 
 1. [Perspectives on the Cryptographic Threat Horizon](https://unit42.paloaltonetworks.com/cryptographic-threat-horizon/)
-2. [Binance heist: Inside an OpenCTI investigation graph \| Filigran](https://filigran.io/blog/tracing-the-binance-heist-with-the-opencti-investigation-graph)
-3. [Kim Jong-un is counting on us not to flinch](https://www.koreatimes.co.kr/opinion/20261207/kim-jong-un-is-counting-on-us-not-to-flinch)
+2. [Binance heist: Inside an OpenCTI investigation graph](https://filigran.io/blog/tracing-the-binance-heist-with-the-opencti-investigation-graph)
+3. [Kim Jong-un is counting on us not to flinch](https://www.koreatimes.co.kr/opinion/20261207/kim-jong-un-is-counting-on-us-not-to-flinch) (opinion)
 4. [ApeChain Halts After $9.9M Theft as POTS Money and DiversiFi Also Suffer Exploits](https://mallory.ai/stories/01a23d87-2458-7750-b53d-fa5fea869477)
 5. [Binance hack wallets move 790 ETH to 5 new addresses amid ongoing probe](https://en.coin-turk.com/binance-hack-wallets-move-790-eth-to-5-new-addresses-amid-ongoing-probe/)
 6. [Hacking the Hacker Agent: ARTEX Counter-Exploitation and Deception as Defense](https://labs.cloudsecurityalliance.org/research/csa-research-note-artex-counter-exploitation-deception-20261/)
@@ -120,15 +120,16 @@ ATT&CK: T1078, T1588.002, T1589.001 · IOCs: 0
 11. [FBI Blames North Korea for $6.3 Billion Binance Hack](https://journalarta.com/en/2026/11/01/fbi-blames-north-korea-binance-hack/)
 12. [Binance Uses Bitcoin 'Dust' to Serve $6.5B Freeze Order on 23,500 Wallets](https://finance.biggo.com/news/149816a7-f28d-4d19-9841-5b55c20f871e)
 13. [BitOK Traces 540 Transactions to North Korean TraderTraitor Hackers](https://cryptonews.net/news/security/33843010/)
+14. [ARTEX: Dissecting the AI Pentest Agent Attackers Adopted](https://www.upwind.io/blog/deep-dive/artex-dissecting-the-ai-pentest-agent-attackers-adopted)
 
 ## AI Note
 
-- Articles collected: 164
-- Articles kept: 13
-- Model errors: 1
-- Technique IDs dropped: 1
+- Articles collected: 320
+- Articles kept: 14
+- Model errors: 6
+- Technique IDs dropped: 6
 - Incomplete source coverage: Brave Search
-- Article pages unavailable, publisher-supplied feed text reviewed: 1
+- Article pages unavailable, publisher-supplied feed text reviewed: 2
 - Search results not read because the article limit was reached: 10
 
 [ANALYST WRITES] What did the tool get wrong?
